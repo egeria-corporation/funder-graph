@@ -56,3 +56,15 @@ def test_chapter_jw_ignores_sort_name():
     assert resolve_one(near, [_acm(sim=0.97, sim_legal=0.5)]).ein is None
     standalone = _acm(sim=0.97, sim_legal=0.5, group_exemption="0000", affiliation="3")
     assert resolve_one(near, [standalone]).method == "name_jw_zip5"
+
+
+def test_host_label_blocks_standalone_care_of_org():
+    # SJSU: chapters carry SORT_NAME "SAN JOSE STATE UNIVERSITY"; a standalone association filed
+    # in care of the university must not inherit the name once the chapters are refused.
+    r = Recipient(name_normalized="SAN JOSE STATE UNIV", state="CA", zip5="95192")
+    chapter = _acm(name="PSI CHI", name_normalized="PSI CHI", sort_name="SAN JOSE STATE UNIVERSITY",
+                   sort_name_normalized="SAN JOSE STATE UNIV", state="CA", zip5="95192", ein="521276058")
+    care_of = _acm(name="SOUTHWESTERN ANTHROPOLOGICAL ASSOCIATION", name_normalized="SOUTHWESTERN ANTHROPOLOGICAL ASSN",
+                   sort_name="SAN JOSE STATE UNIV", sort_name_normalized="SAN JOSE STATE UNIV", state="CA",
+                   zip5="95192", ein="953276039", group_exemption="0000", affiliation="3")
+    assert resolve_one(r, [chapter, care_of]).method == "host_institution_label"

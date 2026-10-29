@@ -139,10 +139,15 @@ class MatchOptions:
     gov_keep_reported: bool = True  # (a) government type is checked after the reported EIN
     downgrade_standalone_sortname: bool = True  # (b) standalone SORT_NAME-only: one tier down
     chapter_jw_legal_only: bool = True  # (c) chapter JW ignores SORT_NAME
+    # When the recipient name is some chapter's SORT_NAME it is a host-institution label
+    # ("SAN JOSE STATE UNIV"): only an exact legal-name match may resolve it. Without this,
+    # refusing the chapters unmasks a standalone org filed in care of the same host, or a
+    # fuzzy "... FOUNDATION" that the chapters used to make ambiguous.
+    host_label_guard: bool = True
 
 
 DEFAULT_OPTIONS = MatchOptions()
-LEGACY = MatchOptions(False, False, False, False)
+LEGACY = MatchOptions(False, False, False, False, False)
 
 UNRESOLVED = Resolution(None, "unresolved", None, "U", None)
 
@@ -328,6 +333,11 @@ def resolve_one(
         return unresolved("no_candidates")
 
     scored = [s for s in (_score(r, c, opts) for c in candidates) if s is not None]
+    if opts.host_label_guard and any(c.is_subordinate and _sort_only(r, c) for c in candidates):
+        legal_names = {r.name_normalized, r.alias}
+        scored = [s for s in scored if s.candidate.name_normalized in legal_names]
+        if not scored:
+            return unresolved("host_institution_label")
     scored = [_chapter_cap(r, s) for s in scored]
     if not scored:
         return unresolved("no_candidate_above_threshold")
