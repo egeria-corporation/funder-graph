@@ -144,10 +144,15 @@ class MatchOptions:
     # refusing the chapters unmasks a standalone org filed in care of the same host, or a
     # fuzzy "... FOUNDATION" that the chapters used to make ambiguous.
     host_label_guard: bool = True
+    # A government recipient without a reported EIN may still resolve on an exact match of its
+    # own BMF *legal* name (public universities that hold IRS rulings: "REGENTS OF THE UNIVERSITY
+    # OF MICHIGAN" 38-6006309). Fuzzy and SORT_NAME matches stay refused.
+    # Off by default: the build spec says governments are never matched (test_match.py).
+    gov_exact_legal: bool = False
 
 
 DEFAULT_OPTIONS = MatchOptions()
-LEGACY = MatchOptions(False, False, False, False, False)
+LEGACY = MatchOptions(False, False, False, False, False, False)
 
 UNRESOLVED = Resolution(None, "unresolved", None, "U", None)
 
@@ -327,7 +332,12 @@ def resolve_one(
         return Resolution(ein, "reported_unverified", TIER_A_UNVERIFIED, "A", method)
 
     if r.recipient_type == "government":
-        return unresolved("recipient_type_government")
+        if not opts.gov_exact_legal:
+            return unresolved("recipient_type_government")
+        names = {r.name_normalized, r.alias}
+        candidates = [c for c in candidates if c.name_normalized in names]
+        if not candidates:
+            return unresolved("recipient_type_government")
 
     if not r.name_normalized or not candidates:
         return unresolved("no_candidates")
@@ -350,9 +360,8 @@ def resolve_one(
             return unresolved(f"ambiguous_{len(scored)}_candidates")
         if top.tier == "D":
             return unresolved("probable_not_unique")
-    return _from_candidate(
-        top.candidate, SOURCE_BY_TIER[top.tier], top.confidence, top.tier, top.method
-    )
+    method = top.method + ("+government_legal_name" if r.recipient_type == "government" else "")
+    return _from_candidate(top.candidate, SOURCE_BY_TIER[top.tier], top.confidence, top.tier, method)
 
 
 # --- overrides -----------------------------------------------------------------------------

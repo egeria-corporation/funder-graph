@@ -1,5 +1,6 @@
 """OG-0004: SORT_NAME-only exact hits and GOV-status recipients must not resolve to a chapter."""
-from funder_graph.resolve.match import LEGACY, Candidate, Recipient, resolve_one
+from dataclasses import replace
+from funder_graph.resolve.match import DEFAULT_OPTIONS, LEGACY, Candidate, Recipient, resolve_one
 
 
 def _acm(**kw):
@@ -68,3 +69,18 @@ def test_host_label_blocks_standalone_care_of_org():
                    sort_name="SAN JOSE STATE UNIV", sort_name_normalized="SAN JOSE STATE UNIV", state="CA",
                    zip5="95192", ein="953276039", group_exemption="0000", affiliation="3")
     assert resolve_one(r, [chapter, care_of]).method == "host_institution_label"
+
+
+def test_gov_recipient_resolves_on_its_own_legal_name_only():
+    gov = Recipient(name_normalized="REGENTS OF THE UNIV OF MICHIGAN", state="MI", zip5="48109",
+                    recipient_type="government")
+    own = _acm(ein="386006309", name="REGENTS OF THE UNIVERSITY OF MICHIGAN",
+               name_normalized="REGENTS OF THE UNIV OF MICHIGAN", sort_name=None,
+               sort_name_normalized=None, state="MI", zip5="48109", group_exemption="0000", affiliation="3")
+    assert resolve_one(gov, [own]).ein is None  # default: spec says governments are never matched
+    opt = replace(DEFAULT_OPTIONS, gov_exact_legal=True)
+    r = resolve_one(gov, [own], opts=opt)
+    assert r.ein == "386006309" and r.method.endswith("+government_legal_name")
+    fuzzy = Recipient(name_normalized="REGENTS OF THE UNIV OF MICHIGN", state="MI", zip5="48109",
+                      recipient_type="government")
+    assert resolve_one(fuzzy, [own], opts=opt).method == "recipient_type_government"
