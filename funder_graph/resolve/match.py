@@ -107,6 +107,14 @@ class Candidate:
     subsection: str | None
     ntee_cd: str | None
     sim: float
+    group_exemption: str | None = None
+    affiliation: str | None = None
+
+    @property
+    def is_subordinate(self) -> bool:
+        """A group-exemption subordinate (chapter); its BMF SORT_NAME is usually the host
+        institution or chapter label (e.g. ACM's UW chapter: SORT_NAME 'UNIVERSITY OF WASHINGTON')."""
+        return self.affiliation == "9" or (self.group_exemption or "0000").strip("0") != ""
 
 
 @dataclass(frozen=True)
@@ -165,8 +173,18 @@ def _score(r: Recipient, c: Candidate) -> _Scored | None:
     """The tier and confidence one candidate earns against one recipient, or None."""
     if r.state and c.state and r.state != c.state:
         return None
-    names = (c.name_normalized, c.sort_name_normalized)
-    exact = r.name_normalized in names or (r.alias is not None and r.alias in names)
+    legal = r.name_normalized == c.name_normalized or (
+        r.alias is not None and r.alias == c.name_normalized
+    )
+    sort_only = not legal and c.sort_name_normalized is not None and (
+        r.name_normalized == c.sort_name_normalized or r.alias == c.sort_name_normalized
+    )
+    # OG-0004: an exact hit on SORT_NAME alone is not a name match. For subordinates it is the
+    # host institution (ACM's UW chapter: SORT_NAME "UNIVERSITY OF WASHINGTON"), so it is
+    # refused. For an independent org SORT_NAME is a real DBA (Harvard) and still counts.
+    if sort_only and c.is_subordinate:
+        return None
+    exact = legal or sort_only
     zip_agree = bool(r.zip5 and c.zip5 and r.zip5 == c.zip5)
     zip_conflict = bool(r.zip5 and c.zip5 and r.zip5 != c.zip5)
     city_agree = bool(r.city and c.city and _squash(r.city) == _squash(c.city))
@@ -348,7 +366,7 @@ _RECIPIENT_SCHEMA = pa.schema(
 
 _CANDIDATE_COLUMNS = (
     "b.ein, b.name, b.sort_name, b.name_normalized, b.sort_name_normalized, "
-    "b.city, b.state, b.zip5, b.subsection, b.ntee_cd"
+    "b.city, b.state, b.zip5, b.subsection, b.ntee_cd, b.group_exemption, b.affiliation"
 )
 
 _SIM = (
@@ -399,7 +417,8 @@ def recipients_table(recipients: list[Recipient]) -> pa.Table:
 
 
 def _candidate(row: tuple) -> Candidate:
-    return Candidate(*row[1:11], sim=float(row[11]))
+    # row: idx, 10 BMF columns, group_exemption, affiliation, sim
+    return Candidate(*row[1:11], sim=float(row[13]), group_exemption=row[11], affiliation=row[12])
 
 
 def block(
