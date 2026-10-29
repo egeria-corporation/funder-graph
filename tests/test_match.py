@@ -215,7 +215,9 @@ class TestTierC:
                 zip5="02138",
             ),
         )
-        assert r.tier == "B" and r.ein == HARVARD
+        # OG-0004 (b): a standalone org matched on SORT_NAME alone drops one tier, B -> C.
+        assert r.tier == "C" and r.ein == HARVARD
+        assert r.method == "name_zip5_state_exact+sortname_downgraded"
         assert r.bmf_name == "PRESIDENT AND FELLOWS OF HARVARD COLLEGE"
 
     def test_zip_disagreement_lowers_confidence_but_does_not_veto(self, conn) -> None:

@@ -85,10 +85,9 @@ class TestEvaluate:
         ev = evaluate(conn, load_labeled(_labeled(tmp_path, ROWS)))
         assert ev.n == 5
         b = ev.tiers["B"]
-        assert (b.resolved, b.correct) == (
-            3,
-            2,
-        )  # Feeding, Harvard correct; Flint labeled the other way
+        # OG-0004 (b): Harvard (SORT_NAME-only, standalone) now lands in tier C.
+        assert (b.resolved, b.correct) == (2, 1)  # Feeding correct; Flint labeled the other way
+        assert (ev.tiers["C"].resolved, ev.tiers["C"].correct) == (1, 1)
         assert ev.tiers["D"].precision == 1.0  # the typo, in-state, single candidate
         assert ev.recall == pytest.approx(3 / 4)
         assert ev.abstention == 1.0
@@ -100,7 +99,7 @@ class TestEvaluate:
         failures = evaluate(conn, load_labeled(_labeled(tmp_path, ROWS))).gate()
         assert len(failures) == 2
         assert f"{MIN_LABELED:,}" in failures[0]
-        assert failures[1].startswith("tier B precision 66.7% is below the 99% target")
+        assert failures[1].startswith("tier B precision 50.0% is below the 99% target")
 
     def test_empty_set_evaluates_to_nothing_and_fails_only_for_size(self, conn) -> None:
         ev = evaluate(conn, [])
@@ -125,7 +124,7 @@ class TestReport:
             labeled_path=labeled,
         )
         text = out.read_text(encoding="utf-8")
-        assert "| B | 3 | 2 | 66.7% | 99% | **BELOW** |" in text
+        assert "| B | 2 | 1 | 50.0% | 99% | **BELOW** |" in text
         assert "| A | 0 | 0 | n/a | 100% | no rows |" in text
         assert "## Gate: FAIL" in text
         assert "Community Foundation of Greater Flint" in text and FBC_DALLAS not in text

@@ -1,5 +1,5 @@
 """OG-0004: SORT_NAME-only exact hits and GOV-status recipients must not resolve to a chapter."""
-from funder_graph.resolve.match import Candidate, Recipient, resolve_one
+from funder_graph.resolve.match import LEGACY, Candidate, Recipient, resolve_one
 
 
 def _acm(**kw):
@@ -21,9 +21,15 @@ def test_subordinate_sort_name_is_not_a_match():
     assert resolve_one(UW, [_acm()]).ein is None
 
 
-def test_independent_sort_name_still_counts():
+def test_independent_sort_name_still_counts_one_tier_down():
     r = resolve_one(UW, [_acm(group_exemption="0000", affiliation="3")])
-    assert r.tier == "B"
+    assert r.ein == "222764358" and r.tier == "C" and r.method.endswith("+sortname_downgraded")
+    assert r.confidence <= 0.89
+
+
+def test_legacy_options_reproduce_the_bug():
+    r = resolve_one(UW, [_acm()], opts=LEGACY)
+    assert (r.ein, r.tier, r.confidence) == ("222764358", "B", 0.92)
 
 
 def test_legal_name_exact_still_tier_b():
@@ -36,3 +42,17 @@ def test_legal_name_exact_still_tier_b():
 def test_gov_status_recipient_is_not_resolved():
     assert resolve_one(Recipient(name_normalized="UNIV OF WASHINGTON", state="WA", zip5="98195",
                                  recipient_type="government"), [_acm()]).ein is None
+
+
+def test_gov_recipient_keeps_reported_ein():
+    r = resolve_one(Recipient(name_normalized="UNIV OF WASHINGTON", state="WA",
+                              ein_reported="91-6001537", recipient_type="government"), [_acm()])
+    assert r.ein == "916001537" and r.tier == "A"
+
+
+def test_chapter_jw_ignores_sort_name():
+    # JW 0.97 came from SORT_NAME; against the legal name it is 0.5: no match for a chapter.
+    near = Recipient(name_normalized="UNIV OF WASHINGTN", city="SEATTLE", state="WA", zip5="98195")
+    assert resolve_one(near, [_acm(sim=0.97, sim_legal=0.5)]).ein is None
+    standalone = _acm(sim=0.97, sim_legal=0.5, group_exemption="0000", affiliation="3")
+    assert resolve_one(near, [standalone]).method == "name_jw_zip5"
