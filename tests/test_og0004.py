@@ -84,3 +84,13 @@ def test_gov_recipient_resolves_on_its_own_legal_name_only():
     fuzzy = Recipient(name_normalized="REGENTS OF THE UNIV OF MICHIGN", state="MI", zip5="48109",
                       recipient_type="government")
     assert resolve_one(fuzzy, [own], opts=opt).method == "recipient_type_government"
+
+
+def test_chapter_whose_sort_name_is_its_own_name_still_matches_one_tier_down():
+    r = Recipient(name_normalized="COLUMBIA GROVE COVENANT CHURCH", state="WA", zip5="98801")
+    own = _acm(ein="432017701", name="COLUMBIA GROVE COVENANT CHURCH WENATCHEE WA",
+               name_normalized="COLUMBIA GROVE COVENANT CHURCH WENATCHEE WA",
+               sort_name="COLUMBIA GROVE COVENANT CHURCH", sort_name_normalized="COLUMBIA GROVE COVENANT CHURCH",
+               state="WA", zip5="98801", sim=1.0, sim_legal=0.94)
+    x = resolve_one(r, [own])
+    assert x.ein == "432017701" and x.tier == "C" and x.method.endswith("+sortname_downgraded")

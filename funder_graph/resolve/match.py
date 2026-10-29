@@ -113,6 +113,18 @@ class Candidate:
     sim_legal: float | None = None
 
     @property
+    def sort_name_is_own(self) -> bool:
+        """SORT_NAME that is just the org's own name (a church filed under a denomination's
+        group ruling: 'COLUMBIA GROVE COVENANT CHURCH WENATCHEE WA' / SORT_NAME 'COLUMBIA GROVE
+        COVENANT CHURCH'), judged by the recipient's JW against the legal name."""
+        return self.sim_legal is not None and self.sim_legal >= JW_PROBABLE
+
+    @property
+    def host_label(self) -> bool:
+        """A chapter whose SORT_NAME names something else, usually the host institution."""
+        return self.is_subordinate and not self.sort_name_is_own
+
+    @property
     def is_subordinate(self) -> bool:
         """A group-exemption subordinate (chapter); its BMF SORT_NAME is usually the host
         institution or chapter label (e.g. ACM's UW chapter: SORT_NAME 'UNIVERSITY OF WASHINGTON')."""
@@ -208,7 +220,7 @@ def _downgrade(s: _Scored) -> _Scored:
 def _score(r: Recipient, c: Candidate, opts: MatchOptions = DEFAULT_OPTIONS) -> _Scored | None:
     s = _score_raw(r, c, opts)
     if s is not None and opts.downgrade_standalone_sortname and _sort_only(r, c) \
-            and not c.is_subordinate and "exact" in s.method:
+            and not c.host_label and "exact" in s.method:
         s = _downgrade(s)
     return s
 
@@ -234,7 +246,7 @@ def _score_raw(r: Recipient, c: Candidate, opts: MatchOptions) -> _Scored | None
     # OG-0004: an exact hit on SORT_NAME alone is not a name match. For subordinates it is the
     # host institution (ACM's UW chapter: SORT_NAME "UNIVERSITY OF WASHINGTON"), so it is
     # refused. For an independent org SORT_NAME is a real DBA (Harvard) and still counts.
-    if sort_only and c.is_subordinate and opts.refuse_chapter_sortname:
+    if sort_only and c.host_label and opts.refuse_chapter_sortname:
         return None
     exact = legal or sort_only
     sim = c.sim
@@ -343,7 +355,7 @@ def resolve_one(
         return unresolved("no_candidates")
 
     scored = [s for s in (_score(r, c, opts) for c in candidates) if s is not None]
-    if opts.host_label_guard and any(c.is_subordinate and _sort_only(r, c) for c in candidates):
+    if opts.host_label_guard and any(c.host_label and _sort_only(r, c) for c in candidates):
         legal_names = {r.name_normalized, r.alias}
         scored = [s for s in scored if s.candidate.name_normalized in legal_names]
         if not scored:
