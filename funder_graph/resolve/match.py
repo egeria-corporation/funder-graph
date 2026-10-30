@@ -159,8 +159,9 @@ class MatchOptions:
     # A government recipient without a reported EIN may still resolve on an exact match of its
     # own BMF *legal* name (public universities that hold IRS rulings: "REGENTS OF THE UNIVERSITY
     # OF MICHIGAN" 38-6006309). Fuzzy and SORT_NAME matches stay refused.
-    # Off by default: the build spec says governments are never matched (test_match.py).
-    gov_exact_legal: bool = False
+    # On by default (OG-0004, approved 2026-10-30): governments are matched only on an exact
+    # BMF legal-name match.
+    gov_exact_legal: bool = True
 
 
 DEFAULT_OPTIONS = MatchOptions()

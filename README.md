@@ -221,7 +221,7 @@ Companion tables published alongside `grants`:
 | B | 0.90–0.94 | `bmf_deterministic` | No EIN on the filing. Normalized name plus ZIP5 plus state matched exactly one BMF record. |
 | C | 0.75–0.89 | `bmf_strong` | Normalized name plus state matched exactly one BMF record, or a high string-similarity match confirmed by ZIP. |
 | D | 0.50–0.74 | `bmf_probable` | Fuzzy name match within state produced a single candidate above threshold, with no corroborating address signal. **This is a guess with a number attached to it.** |
-| U | `NULL` | `unresolved` | No match, or several equally good candidates, or the recipient is an individual or a government body. |
+| U | `NULL` | `unresolved` | No match, or several equally good candidates, or the recipient is an individual, or a government body without an exact BMF legal-name match (governments are matched only on an exact BMF legal-name match). |
 
 **The CLI defaults to `--min-confidence 0.90`, and so should you.** Tier D rows are included in
 the published dataset because throwing away information is worse than labeling it, not because

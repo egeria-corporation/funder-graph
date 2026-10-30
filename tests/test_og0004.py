@@ -77,8 +77,9 @@ def test_gov_recipient_resolves_on_its_own_legal_name_only():
     own = _acm(ein="386006309", name="REGENTS OF THE UNIVERSITY OF MICHIGAN",
                name_normalized="REGENTS OF THE UNIV OF MICHIGAN", sort_name=None,
                sort_name_normalized=None, state="MI", zip5="48109", group_exemption="0000", affiliation="3")
-    assert resolve_one(gov, [own]).ein is None  # default: spec says governments are never matched
-    opt = replace(DEFAULT_OPTIONS, gov_exact_legal=True)
+    assert resolve_one(gov, [own], opts=replace(DEFAULT_OPTIONS, gov_exact_legal=False)).ein is None
+    opt = DEFAULT_OPTIONS
+    assert resolve_one(gov, [own]).ein == "386006309"
     r = resolve_one(gov, [own], opts=opt)
     assert r.ein == "386006309" and r.method.endswith("+government_legal_name")
     fuzzy = Recipient(name_normalized="REGENTS OF THE UNIV OF MICHIGN", state="MI", zip5="48109",
