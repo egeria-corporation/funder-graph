@@ -301,6 +301,12 @@ and a citation.
 - **Individual grantees are excluded from the edge list.** 990-PF scholarship payments to natural
   persons are tagged `recipient_type = 'individual'` and filtered out of the default view. They
   are not the funding graph and publishing named individuals serves nobody.
+- **Privacy removals are a suppression list, not a one-off delete.** An organization that asks
+  to be taken out of the published dataset and the hosted site is recorded by EIN in
+  [`data/overrides/suppressions.json`](./data/overrides/suppressions.json). Publish drops those
+  rows from the Parquet and the aggregates; the site build drops the pages, search rows, and
+  sitemap entries; a request for a suppressed EIN returns 404. A delete that is not on that
+  list would return on the next rebuild.
 - **Source datasets and cadence:** IRS Form 990 series bulk e-file XML
   ([source](https://www.irs.gov/charities-non-profits/form-990-series-downloads)), monthly. IRS
   Exempt Organizations Business Master File

@@ -21,6 +21,12 @@ import {
   currentVintage,
   resetPointerCache,
 } from "../src/lib/store";
+import {
+  SUPPRESSED_RECIPIENTS,
+  isSuppressedFunder,
+  isSuppressedHit,
+  isSuppressedRecipient,
+} from "../src/lib/suppressions";
 import { TABLE_PAGE } from "../src/lib/tables";
 import type { FunderPayload, RecipientPayload } from "../src/lib/types";
 import {
@@ -246,6 +252,64 @@ describe("routes", () => {
     const res = await app.request("/nothing/here", {}, env());
     expect(res.status).toBe(404);
     expect(await res.text()).toContain("Page not found");
+  });
+});
+
+describe("the suppression list", () => {
+  const suppressed = "823479028";
+
+  it("seeds the OG-0018 recipient and does not treat that EIN as a funder", () => {
+    expect(SUPPRESSED_RECIPIENTS.has(suppressed)).toBe(true);
+    expect(isSuppressedRecipient(suppressed)).toBe(true);
+    expect(isSuppressedFunder(suppressed)).toBe(false);
+  });
+
+  it("returns 404 for a suppressed recipient even if D1 still has a row", async () => {
+    const e = env({
+      DB: {
+        prepare: () => {
+          throw new Error("suppressed EIN must 404 before the index is read");
+        },
+      } as unknown as D1Database,
+    });
+    const page = await app.request(`/recipients/${suppressed}`, {}, e);
+    expect(page.status).toBe(404);
+    expect(await page.text()).toContain("No resolved recipient");
+    const dashed = await app.request("/recipients/82-3479028", {}, e);
+    expect(dashed.status).toBe(301);
+    expect(dashed.headers.get("location")).toBe(`/recipients/${suppressed}`);
+    const canonical = await app.request(`/recipients/${suppressed}`, {}, e);
+    expect(canonical.status).toBe(404);
+  });
+
+  it("does not redirect an EIN search onto a suppressed recipient", async () => {
+    const e = env({
+      DB: {
+        prepare: () => ({
+          bind: () => ({ first: async () => null }),
+        }),
+      } as unknown as D1Database,
+    });
+    const res = await app.request(`/search?q=${suppressed}`, {}, e);
+    expect(res.status).toBe(404);
+  });
+
+  it("returns 404 for the suppressed recipient JSON API", async () => {
+    const e = env({
+      DB: {
+        prepare: () => {
+          throw new Error("suppressed EIN must 404 before the index is read");
+        },
+      } as unknown as D1Database,
+    });
+    const res = await app.request(`/api/recipients/${suppressed}.json`, {}, e);
+    expect(res.status).toBe(404);
+  });
+
+  it("drops a suppressed recipient from search hits and leaves other recipients", () => {
+    expect(isSuppressedHit(suppressed, "recipient")).toBe(true);
+    expect(isSuppressedHit(suppressed, "funder")).toBe(false);
+    expect(isSuppressedHit("363673599", "recipient")).toBe(false);
   });
 });
 

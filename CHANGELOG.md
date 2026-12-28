@@ -4,6 +4,12 @@ All notable changes to `funder-graph` are documented here. This project follows 
 
 ## [Unreleased]
 
+### Added
+- Persistent suppression list at `data/overrides/suppressions.json`. Publish drops matching
+  recipient and funder EINs from the Parquet and the manifest aggregates; the site build
+  drops their payloads, D1 rows, and sitemap entries; the Worker returns 404 for those
+  EINs. Seeded with recipient EIN `823479028` (JK Business Development LLC, OG-0018).
+
 ### Fixed (OG-0004, dataset 2026.10.0)
 - Recipients were matched to IRS group-exemption chapters through the BMF sort name (for
   example a university matched to a student chapter). An exact hit on a chapter's SORT_NAME

@@ -1,8 +1,8 @@
 # Overrides
 
-Two small, auditable tables applied around the automated matcher. Both are published with
-every release. Both are meant to stay small: an entry belongs here only when it cannot be
-expressed as a rule, and **every row carries a source** - the loader refuses a row without one.
+Small, auditable tables applied around the automated matcher and at publish time. They are
+meant to stay small: an entry belongs here only when it cannot be expressed as a rule, and
+**every row carries a source** - the loader refuses a row without one.
 
 ## `name-aliases.csv`
 
@@ -31,3 +31,22 @@ outright, published with `recipient_ein_source = manual_correction`, tier A, con
 | `ein` | nine digits |
 | `source` | how the EIN was verified, specifically enough for someone else to repeat it |
 | `note` | optional |
+
+## `suppressions.json`
+
+Applied at publish and at site build, and checked again by the Worker. A suppressed EIN
+stays gone across rebuilds: a one-off delete from a published Parquet file would return
+the next time the IRS corpus is republished.
+
+Roles are explicit. `recipient` drops every grant row whose reported or resolved recipient
+EIN matches, and the recipient gets no page, search hit, or sitemap entry. `funder` drops
+every grant that EIN filed, and the funder gets no page. An EIN listed only as a recipient
+can still appear as a funder if it files.
+
+| field | meaning |
+|---|---|
+| `ein` | nine digits, with or without a dash |
+| `roles` | `recipient`, `funder`, or both |
+| `source` | why the EIN is suppressed, specifically enough to audit (a privacy request id) |
+| `name` | optional, for humans reading the list |
+| `reason` | optional |
