@@ -6,6 +6,7 @@
 
 import type { FC } from "hono/jsx";
 import { TIER_LABEL, TIER_MEANING, count, isoDate } from "../lib/format";
+import { openGrantsHome } from "../lib/opengrants";
 import type { Tier, Vintage } from "../lib/types";
 import { DATA_URL, Disclosure, Page, REPO } from "./layout";
 
@@ -75,7 +76,8 @@ export const DataPage: FC<{ vintage: Vintage | null; version: string; canonical:
     <p class="lede prose">
       The pages on this site are one view of a public dataset. The dataset is the product: every
       grant a foundation reported paying, as Parquet, with a checksummed manifest, queryable over
-      HTTPS from DuckDB with nothing installed and no account.
+      HTTPS from DuckDB with nothing installed and no account. Currently open opportunities are
+      indexed separately on <a href={openGrantsHome("data", "opportunities")}>OpenGrants</a>.
     </p>
     <dl class="facts">
       <dt>Current version</dt>
@@ -146,10 +148,11 @@ export const DataPage: FC<{ vintage: Vintage | null; version: string; canonical:
     <section>
       <h2>The convenience JSON</h2>
       <p class="prose">
-        Every funder page is also available as <code>/api/funders/&lt;ein&gt;.json</code>: the same
-        payload the page renders from, CORS-open, no key. It is a convenience for people who want
-        the page's numbers without the page. It is explicitly not an SLA-backed API; the Parquet is
-        the stable interface.
+        Every funder page is also available as <code>/api/funders/&lt;ein&gt;.json</code>, and every
+        recipient page as <code>/api/recipients/&lt;ein&gt;.json</code>: the same payload the page
+        renders from, CORS-open, no key. It is a convenience for people who want the page's numbers
+        without the page. It is explicitly not an SLA-backed API; the Parquet is the stable
+        interface.
       </p>
     </section>
 
@@ -315,8 +318,8 @@ export const About: FC<{ canonical: string }> = ({ canonical }) => (
       </p>
       <p>
         funder-graph is built and maintained by Egeria Corporation and sponsored by{" "}
-        <a href="https://opengrants.io">OpenGrants</a>. The pipeline, the field mapping, the matcher
-        and this site are open source under the Apache License 2.0 at{" "}
+        <a href={openGrantsHome("about", "sponsor")}>OpenGrants</a>. The pipeline, the field
+        mapping, the matcher and this site are open source under the Apache License 2.0 at{" "}
         <a href={REPO}>github.com/egeria-corporation/funder-graph</a>. Corrections to a match are
         welcome as pull requests against the overrides files; each one is reviewed against the
         filing and the Business Master File.
@@ -329,11 +332,12 @@ export const About: FC<{ canonical: string }> = ({ canonical }) => (
       <p>
         It has sibling sites that reference the same organizations by EIN:{" "}
         <a href="https://check.opengrants.io">check.opengrants.io</a> for exempt status and filing
-        health, and <a href="https://opengrants.io">opengrants.io</a> for open opportunities.
+        health, and <a href={openGrantsHome("about", "opportunities")}>opengrants.io</a> for open
+        opportunities.
       </p>
       <p>
-        No accounts, no tracking beyond ordinary web request logs, no write path. It is a read-only
-        view of a public dataset.
+        No accounts and no write path. It is a read-only view of a public dataset. Request logs are
+        the default; optional analytics load only when the operator sets a measurement ID.
       </p>
     </div>
     <Disclosure />

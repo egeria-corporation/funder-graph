@@ -31,7 +31,15 @@
     // Development only: when set, payloads are fetched from this URL instead of the R2
     // binding, so `wrangler dev` runs against build/site/<version>/ served by any static
     // file server. Never set in production.
-    "PAYLOAD_BASE_URL": ""
+    "PAYLOAD_BASE_URL": "",
+    // Optional analytics. Leave blank to emit no third-party script. Set either or both
+    // in this file, in the Cloudflare dashboard, or with `wrangler secret`/`vars` — a
+    // code change is not required to turn tracking on. Cached HTML stays snippet-free;
+    // the Worker injects the tag on the way out, so a var flip takes effect immediately.
+    // GA_MEASUREMENT_ID: GA4 ID, e.g. "G-XXXXXXXX".
+    "GA_MEASUREMENT_ID": "",
+    // CF_ANALYTICS_TOKEN: Cloudflare Web Analytics site token from the dashboard snippet.
+    "CF_ANALYTICS_TOKEN": ""
   },
 
   "routes": [

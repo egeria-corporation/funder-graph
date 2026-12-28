@@ -16,7 +16,9 @@
 
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { analyticsSnippet, injectAnalytics, isHtmlResponse } from "./lib/analytics";
 import { canonicalEin, isCanonical } from "./lib/ein";
+import { FAVICON_SVG, faviconIco } from "./lib/favicon";
 import {
   BROWSE_PAGE,
   type Env,
@@ -35,6 +37,7 @@ import {
   topFunders,
   vintageInfo,
 } from "./lib/store";
+import { clampPage, pageCount } from "./lib/tables";
 import { Browse, BrowseIndex } from "./views/browse";
 import { DataIndex, type DatasetVersion } from "./views/dataindex";
 import { About, DataPage, Methodology } from "./views/docs";
@@ -54,6 +57,7 @@ const app = new Hono<Bindings>();
  * index from the bucket. Every other path on that host never reaches this code.
  */
 const DATA_HOST = "data.opengrants.io";
+const FAVICON_CACHE = "public, max-age=604800, stale-while-revalidate=86400";
 
 async function datasetVersions(
   env: Env,
@@ -77,7 +81,22 @@ async function datasetVersions(
 }
 
 app.use("*", async (c, next) => {
-  if (new URL(c.req.url).hostname !== DATA_HOST) return next();
+  await next();
+  const snippet = analyticsSnippet(c.env);
+  if (!snippet || !isHtmlResponse(c.res)) return;
+  const html = await c.res.text();
+  const headers = new Headers(c.res.headers);
+  headers.delete("content-length");
+  c.res = new Response(injectAnalytics(html, snippet), {
+    status: c.res.status,
+    headers,
+  });
+});
+
+app.use("*", async (c, next) => {
+  const url = new URL(c.req.url);
+  if (url.hostname !== DATA_HOST) return next();
+  if (url.pathname === "/favicon.ico" || url.pathname === "/favicon.svg") return next();
   const { versions, latest } = await datasetVersions(c.env);
   return c.html(<DataIndex versions={versions} latest={latest} />, 200, {
     "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
@@ -89,7 +108,7 @@ const DAY = 86_400;
 const MINUTE = 60;
 // Bump on any change to what a cached page contains that the vintage does not capture (a
 // template change, a payload layout change). The vintage handles data; this handles code.
-const CACHE_EPOCH = "5";
+const CACHE_EPOCH = "6";
 
 function cacheControl(seconds = WEEK): string {
   return `public, max-age=${seconds}, stale-while-revalidate=${DAY}`;
@@ -147,6 +166,25 @@ function einOr(
 }
 
 // --- pages ---------------------------------------------------------------------------------
+
+app.get("/favicon.ico", () => {
+  const bytes = faviconIco();
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Response(copy, {
+    headers: {
+      "content-type": "image/x-icon",
+      "cache-control": FAVICON_CACHE,
+    },
+  });
+});
+
+app.get("/favicon.svg", (c) =>
+  c.body(FAVICON_SVG, 200, {
+    "content-type": "image/svg+xml; charset=utf-8",
+    "cache-control": FAVICON_CACHE,
+  }),
+);
 
 app.get("/", async (c) => {
   const v = await requireVintage(c);
@@ -239,6 +277,7 @@ app.get("/funders/:ein/:year{[0-9]{4}}", async (c) => {
 app.get("/recipients/:ein", async (c) => {
   const ein = einOr(c, c.req.param("ein"), (e) => `/recipients/${e}`);
   if (typeof ein !== "string") return ein;
+  const requested = Math.max(1, Number(c.req.query("page") ?? "1") || 1);
   const v = await requireVintage(c);
   if (v instanceof Response) return v;
   return cached(c, v, async () => {
@@ -260,11 +299,17 @@ app.get("/recipients/:ein", async (c) => {
         },
       );
     }
+    const pages = pageCount(payload.recent_grants.length);
+    if (requested > pages) {
+      return c.html(<NotFound kind="page" />, 404, { "cache-control": cacheControl(MINUTE) });
+    }
+    const page = clampPage(requested, payload.recent_grants.length);
     return c.html(
       <Recipient
         payload={payload}
-        canonical={`${origin(c)}/recipients/${ein}`}
+        canonical={`${origin(c)}/recipients/${ein}${page > 1 ? `?page=${page}` : ""}`}
         origin={origin(c)}
+        page={page}
       />,
       200,
       { "cache-control": cacheControl() },
@@ -389,6 +434,20 @@ app.get("/api/funders/:file{[0-9-]+\\.json}", async (c) => {
   if (v instanceof Response) return v;
   const row = await funderIndex(c.env, ein);
   const payload = row ? await funderPayload(c.env, v, row) : null;
+  if (!payload) return c.json({ error: "not found", ein }, 404);
+  return c.json(payload, 200, {
+    "cache-control": cacheControl(),
+    "access-control-allow-origin": "*",
+  });
+});
+
+app.get("/api/recipients/:file{[0-9-]+\\.json}", async (c) => {
+  const ein = canonicalEin(c.req.param("file").replace(/\.json$/, ""));
+  if (!ein) return c.notFound();
+  const v = await requireVintage(c);
+  if (v instanceof Response) return v;
+  const row = await recipientIndex(c.env, ein);
+  const payload = row ? await recipientPayload(c.env, v, row) : null;
   if (!payload) return c.json({ error: "not found", ein }, 404);
   return c.json(payload, 200, {
     "cache-control": cacheControl(),

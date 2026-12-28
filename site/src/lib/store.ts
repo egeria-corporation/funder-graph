@@ -27,6 +27,10 @@ export type Env = {
   DATA_PREFIX: string;
   PAYLOAD_BASE_URL: string;
   OPENGRANTS_API_KEY?: string;
+  /** GA4 measurement ID (`G-…`). Blank or unset: no Google tag is emitted. */
+  GA_MEASUREMENT_ID?: string;
+  /** Cloudflare Web Analytics site token. Blank or unset: no beacon is emitted. */
+  CF_ANALYTICS_TOKEN?: string;
 };
 
 export const VINTAGE_KEY = "current_dataset_version";

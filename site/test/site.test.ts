@@ -6,11 +6,23 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import app, { cacheKey } from "../src/index";
+import { analyticsSnippet, injectAnalytics } from "../src/lib/analytics";
 import { canonicalEin, displayEin, isCanonical } from "../src/lib/ein";
+import { faviconIco } from "../src/lib/favicon";
 import { compactMoney, money, niceName, yearSpan } from "../src/lib/format";
+import { openGrantsGrantSearch, openGrantsHome } from "../src/lib/opengrants";
+import { clipMetaDescription, clippedOnWordBoundary } from "../src/lib/seo";
 import type { Env } from "../src/lib/store";
-import type { FunderPayload } from "../src/lib/types";
-import { Funder, FunderYear, funderSummary, funderTitle } from "../src/views/funder";
+import { TABLE_PAGE } from "../src/lib/tables";
+import type { FunderPayload, RecipientPayload } from "../src/lib/types";
+import {
+  Funder,
+  FunderYear,
+  funderMetaDescription,
+  funderSummary,
+  funderTitle,
+} from "../src/views/funder";
+import { Recipient, recipientMetaDescription } from "../src/views/recipient";
 import { llmsTxt } from "../src/views/text";
 
 const payload = JSON.parse(
@@ -21,6 +33,10 @@ const ORIGIN = "https://funders.opengrants.io";
 
 function html(node: unknown): string {
   return String(node);
+}
+
+function href(url: string): string {
+  return url.replace(/&/g, "&amp;");
 }
 
 /** An Env whose KV answers the vintage and whose D1 is never reached. */
@@ -104,6 +120,35 @@ describe("the funder page", () => {
     expect(page).not.toContain('href="/recipients/null"');
     expect(page).toContain("Mccalester College Alumni Association");
     expect(page).toContain("independent");
+  });
+
+  it("tags every OpenGrants link and offers an understated live-opportunity search", () => {
+    expect(page).toContain("utm_source=funders");
+    expect(page).toContain("utm_medium=referral");
+    expect(page).toContain(href(openGrantsHome("footer", "sponsor")));
+    expect(page).toContain(
+      href(openGrantsGrantSearch("Broderick Charitable Foundation Trust", "funder", "cta-grants")),
+    );
+    expect(page).toContain("Search is free and does not require an account");
+    expect(page).not.toContain('href="https://opengrants.io"');
+  });
+
+  it("emits a word-safe meta description of about 145–160 characters", () => {
+    const description = funderMetaDescription(payload);
+    expect(description.length).toBeLessThanOrEqual(160);
+    expect(description.length).toBeGreaterThan(40);
+    expect(page).toContain(`<meta name="description" content="${description}"`);
+    expect(clippedOnWordBoundary(description, description)).toBe(true);
+    const long = `${"Feeding America Community Network of Greater Chicago ".repeat(8)}end`;
+    const clipped = clipMetaDescription(long);
+    expect(clipped.length).toBeLessThanOrEqual(158);
+    expect(clippedOnWordBoundary(long, clipped)).toBe(true);
+    expect(clipped.endsWith("…")).toBe(true);
+  });
+
+  it("links a favicon in the document head", () => {
+    expect(page).toContain('href="/favicon.svg"');
+    expect(page).toContain('href="/favicon.ico"');
   });
 
   it("carries schema.org markup: the organization with taxID, MonetaryGrant rows, breadcrumbs", () => {
@@ -231,6 +276,131 @@ describe("the data domain index", () => {
   it("does not touch the funders site's routing", async () => {
     const res = await app.request("/robots.txt", {}, env());
     expect(res.status).toBe(200);
+  });
+});
+
+describe("recipient pages, analytics, and favicons", () => {
+  const recipient: RecipientPayload = {
+    ein: "363673599",
+    name: "FEEDING AMERICA",
+    city: "CHICAGO",
+    state: "IL",
+    ntee_code: "K31",
+    subsection_code: "03",
+    totals: {
+      received_usd: 673149212,
+      grant_count: 4885,
+      funder_count: 1820,
+      approved_future_usd: 25311751,
+      first_tax_year: 2017,
+      last_tax_year: 2026,
+    },
+    funders: Array.from({ length: 80 }, (_, i) => ({
+      funder_ein: String(100000000 + i),
+      funder_name: `FUNDER ${i + 1}`,
+      funder_state: "IL",
+      paid_usd: 1000 - i,
+      count: 1,
+      last_tax_year: 2024,
+      tiers: "A",
+    })),
+    recent_grants: Array.from({ length: 120 }, (_, i) => ({
+      grant_id: `g-${i}`,
+      tax_year: 2024,
+      amount_type: "paid" as const,
+      amount_usd: 5000 - i,
+      noncash_amount_usd: null,
+      recipient_name: "FEEDING AMERICA",
+      recipient_ein: "363673599",
+      match_tier: "A" as const,
+      match_confidence: 1,
+      match_method: "reported_ein_in_bmf",
+      purpose: "GENERAL SUPPORT",
+      city: "CHICAGO",
+      state: "IL",
+      recipient_type: "organization",
+      object_id: `obj-${i}`,
+      funder_ein: "110303001",
+      funder_name: "FIDELITY",
+    })),
+    dataset_version: "2026.09.0",
+    built_at: "2026-09-02T18:32:09+00:00",
+  };
+
+  it("caps the first HTML page and keeps structured data on the payload", () => {
+    const page = html(
+      Recipient({
+        payload: recipient,
+        canonical: `${ORIGIN}/recipients/363673599`,
+        origin: ORIGIN,
+      }),
+    );
+    expect(page).toContain("Funder 1");
+    expect(page).toContain(`Funder ${TABLE_PAGE}`);
+    expect(page).not.toContain(`Funder ${TABLE_PAGE + 1}`);
+    expect(page).toContain("obj-0");
+    expect(page).toContain(`obj-${TABLE_PAGE - 1}`);
+    expect(page).not.toContain(`obj-${TABLE_PAGE}`);
+    expect(page).toContain("/api/recipients/363673599.json");
+    expect(page).toContain('href="/recipients/363673599?page=2"');
+    expect(page).toContain('"@type":"MonetaryGrant"');
+    expect(page).toContain(
+      href(openGrantsGrantSearch("Feeding America", "recipient", "cta-grants")),
+    );
+    const description = recipientMetaDescription(recipient);
+    expect(description.length).toBeLessThanOrEqual(160);
+    expect(clippedOnWordBoundary(description, description)).toBe(true);
+    expect(page.length).toBeLessThan(200_000);
+  });
+
+  it("serves later grant pages without repeating the funder table", () => {
+    const page = html(
+      Recipient({
+        payload: recipient,
+        canonical: `${ORIGIN}/recipients/363673599?page=2`,
+        origin: ORIGIN,
+        page: 2,
+      }),
+    );
+    expect(page).toContain(`obj-${TABLE_PAGE}`);
+    expect(page).not.toContain("obj-0");
+    expect(page).not.toContain('id="funders"');
+  });
+
+  it("serves /favicon.ico and /favicon.svg", async () => {
+    const ico = await app.request("/favicon.ico", {}, env());
+    expect(ico.status).toBe(200);
+    expect(ico.headers.get("content-type")).toContain("image/x-icon");
+    const bytes = new Uint8Array(await ico.arrayBuffer());
+    expect(bytes[0]).toBe(0);
+    expect(bytes[1]).toBe(0);
+    expect(bytes[2]).toBe(1);
+    expect(bytes.length).toBe(faviconIco().length);
+    const svg = await app.request("/favicon.svg", {}, env());
+    expect(svg.status).toBe(200);
+    expect(await svg.text()).toContain("#12594a");
+  });
+
+  it("omits analytics when env vars are blank and injects them when set", async () => {
+    const blank = await (await app.request("/about", {}, env())).text();
+    expect(blank).not.toContain("googletagmanager");
+    expect(blank).not.toContain("cloudflareinsights");
+    expect(analyticsSnippet({})).toBe("");
+    const tagged = await (
+      await app.request(
+        "/about",
+        {},
+        env({ GA_MEASUREMENT_ID: "G-TEST1234", CF_ANALYTICS_TOKEN: "abc12345token" }),
+      )
+    ).text();
+    expect(tagged).toContain("G-TEST1234");
+    expect(tagged).toContain("abc12345token");
+    expect(tagged).toContain("utm_source=funders");
+    const injected = injectAnalytics(
+      "<html><head></head><body></body></html>",
+      "<script></script>",
+    );
+    expect(injected).toContain("<script></script></head>");
   });
 });
 

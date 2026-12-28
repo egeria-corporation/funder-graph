@@ -21,8 +21,14 @@ import {
   plural,
   yearSpan,
 } from "../lib/format";
+import { clipMetaDescription } from "../lib/seo";
+import { TABLE_PAGE, pageSlice } from "../lib/tables";
 import type { FunderPayload, GrantRow, Tier, TopRecipient, YearPage } from "../lib/types";
-import { DATA_URL, Disclosure, Page, Siblings } from "./layout";
+import { DATA_URL, Disclosure, LiveOpportunities, Page, Siblings } from "./layout";
+
+/** Summary pages stay readable; year pages still carry the complete list for that year. */
+export const FUNDER_GRANT_PREVIEW = 100;
+export const FUNDER_RECIPIENT_PREVIEW = TABLE_PAGE;
 
 const FORM_NAME: Record<string, string> = {
   "990PF": "Form 990-PF, Part XV",
@@ -66,6 +72,14 @@ export function funderSummary(p: FunderPayload): string {
       ? `It also reported ${money(t.approved_future_usd)} approved for future payment, which is listed separately and not included in the total. `
       : ""
   }Derived from IRS e-file data, dataset version ${p.dataset_version}, built ${isoDate(p.built_at)}.`;
+}
+
+export function funderMetaDescription(p: FunderPayload): string {
+  const t = p.totals;
+  const span = yearSpan(t.first_tax_year, t.last_tax_year);
+  return clipMetaDescription(
+    `${niceName(p.name)} (EIN ${displayEin(p.ein)}) reported ${plural(t.paid_count, "grant")} paid totaling ${money(t.paid_usd)}${span ? ` in ${span}` : ""}, from IRS Form ${p.form_type === "990PF" ? "990-PF" : "990"} filings.`,
+  );
 }
 
 function jsonLd(p: FunderPayload, canonical: string, origin: string) {
@@ -200,46 +214,53 @@ const RecipientLink: FC<{ name: string | null; ein: string | null; tier: Tier }>
     <>{niceName(name) || "(name not stated)"}</>
   );
 
-const TopRecipients: FC<{ p: FunderPayload; rows: TopRecipient[] }> = ({ p, rows }) => (
-  <section id="recipients">
-    <h2>Top recipients</h2>
-    <p class="hint">
-      The {count(rows.length)} recipients receiving the most from {niceName(p.name)}, by grants
-      paid, out of {plural(p.totals.recipient_count, "distinct recipient")}.
-    </p>
-    <table class="data">
-      <caption>Recipients ranked by total grants paid</caption>
-      <thead>
-        <tr>
-          <th>Recipient</th>
-          <th>Match</th>
-          <th>Location</th>
-          <th class="num">Grants</th>
-          <th class="num">Total paid</th>
-          <th class="num">Latest year</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
+const TopRecipients: FC<{ p: FunderPayload; rows: TopRecipient[] }> = ({ p, rows }) => {
+  const shown = pageSlice(rows, 1, FUNDER_RECIPIENT_PREVIEW);
+  return (
+    <section id="recipients">
+      <h2>Top recipients</h2>
+      <p class="hint">
+        The {count(shown.length)} recipients receiving the most from {niceName(p.name)}, by grants
+        paid, out of {plural(p.totals.recipient_count, "distinct recipient")}
+        {rows.length > shown.length
+          ? `. The payload lists ${count(rows.length)} top recipients; the complete edge list is in the Parquet dataset`
+          : ""}
+        .
+      </p>
+      <table class="data">
+        <caption>Recipients ranked by total grants paid</caption>
+        <thead>
           <tr>
-            <td>
-              <RecipientLink name={r.name} ein={r.ein} tier={r.tier} />
-              {r.ein && r.tier !== "U" ? <span class="tag"> {displayEin(r.ein)}</span> : null}
-            </td>
-            <td>
-              <TierBadge tier={r.tier} />
-            </td>
-            <td>{[niceName(r.city), r.state].filter(Boolean).join(", ")}</td>
-            <td class="num">{count(r.count)}</td>
-            <td class="num">{money(r.paid_usd)}</td>
-            <td class="num">{r.last_tax_year ?? "—"}</td>
+            <th>Recipient</th>
+            <th>Match</th>
+            <th>Location</th>
+            <th class="num">Grants</th>
+            <th class="num">Total paid</th>
+            <th class="num">Latest year</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
-    <TierLegend />
-  </section>
-);
+        </thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr>
+              <td>
+                <RecipientLink name={r.name} ein={r.ein} tier={r.tier} />
+                {r.ein && r.tier !== "U" ? <span class="tag"> {displayEin(r.ein)}</span> : null}
+              </td>
+              <td>
+                <TierBadge tier={r.tier} />
+              </td>
+              <td>{[niceName(r.city), r.state].filter(Boolean).join(", ")}</td>
+              <td class="num">{count(r.count)}</td>
+              <td class="num">{money(r.paid_usd)}</td>
+              <td class="num">{r.last_tax_year ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <TierLegend />
+    </section>
+  );
+};
 
 export const GrantsTable: FC<{ rows: GrantRow[]; caption: string; showFunder?: boolean }> = ({
   rows,
@@ -408,12 +429,13 @@ export const Funder: FC<{ payload: FunderPayload; canonical: string; origin: str
 }) => (
   <Page
     title={funderTitle(p)}
-    description={funderSummary(p).slice(0, 300)}
+    description={funderMetaDescription(p)}
     canonical={canonical}
     jsonLd={jsonLd(p, canonical, origin)}
   >
     <Head p={p} />
     <p class="summary">{funderSummary(p)}</p>
+    <LiveOpportunities name={p.name} kind="funder" />
     <Cards p={p} />
     <section>
       <h2>By tax year</h2>
@@ -421,8 +443,19 @@ export const Funder: FC<{ payload: FunderPayload; canonical: string; origin: str
     </section>
     {p.top_recipients.length > 0 ? <TopRecipients p={p} rows={p.top_recipients} /> : null}
     <section id="grants">
-      <h2>{p.chunked ? "Most recent grants" : "Every grant"}</h2>
-      {p.chunked ? (
+      <h2>
+        {p.chunked || p.recent_grants.length > FUNDER_GRANT_PREVIEW
+          ? "Most recent grants"
+          : "Every grant"}
+      </h2>
+      {p.recent_grants.length > FUNDER_GRANT_PREVIEW ? (
+        <p class="hint">
+          The {count(FUNDER_GRANT_PREVIEW)} most recent of{" "}
+          {plural(p.totals.grant_rows, "grant row")} shown here. Each tax year above links to its
+          complete list; the same rows as JSON are at{" "}
+          <a href={`/api/funders/${p.ein}.json`}>/api/funders/{p.ein}.json</a>.
+        </p>
+      ) : p.chunked ? (
         <p class="hint">
           The {count(p.recent_grants.length)} most recent of{" "}
           {plural(p.totals.grant_rows, "grant row")}. Each tax year above links to its complete
@@ -434,7 +467,10 @@ export const Funder: FC<{ payload: FunderPayload; canonical: string; origin: str
           first.
         </p>
       )}
-      <GrantsTable rows={p.recent_grants} caption={`Grants reported by ${niceName(p.name)}`} />
+      <GrantsTable
+        rows={p.recent_grants.slice(0, FUNDER_GRANT_PREVIEW)}
+        caption={`Grants reported by ${niceName(p.name)}`}
+      />
       <TierLegend />
     </section>
     <VerificationNote />
@@ -446,7 +482,7 @@ export const Funder: FC<{ payload: FunderPayload; canonical: string; origin: str
       <a href={`${DATA_URL}/${p.dataset_version}/manifest.json`}>manifest</a>; as JSON:{" "}
       <a href={`/api/funders/${p.ein}.json`}>/api/funders/{p.ein}.json</a>.
     </p>
-    <Siblings ein={p.ein} />
+    <Siblings ein={p.ein} campaign="funder" />
     <Disclosure />
   </Page>
 );
@@ -469,9 +505,11 @@ export const FunderYear: FC<{
   return (
     <Page
       title={title}
-      description={`${niceName(p.name)} reported ${plural(paidYear?.count ?? rows.length, "grant")} paid totaling ${money(
-        paidYear?.usd ?? 0,
-      )} in tax year ${year}. Dataset version ${p.dataset_version}.`}
+      description={clipMetaDescription(
+        `${niceName(p.name)} reported ${plural(paidYear?.count ?? rows.length, "grant")} paid totaling ${money(
+          paidYear?.usd ?? 0,
+        )} in tax year ${year}. Dataset version ${p.dataset_version}.`,
+      )}
       canonical={canonical}
       jsonLd={jsonLd({ ...p, recent_grants: rows }, canonical, origin)}
     >
@@ -481,6 +519,7 @@ export const FunderYear: FC<{
         {plural(paidYear?.count ?? rows.length, "grant")} paid totaling {money(paidYear?.usd ?? 0)}.
         Dataset version {p.dataset_version}, built {isoDate(p.built_at)}.
       </p>
+      <LiveOpportunities name={p.name} kind="funder" />
       <div class="years">
         {p.years
           .filter((y) => y.amount_type === "paid" && y.tax_year != null)
@@ -519,7 +558,7 @@ export const FunderYear: FC<{
         version <code>{p.dataset_version}</code>, built {isoDate(p.built_at)}.{" "}
         <a href={`/funders/${p.ein}`}>All years for this funder</a>.
       </p>
-      <Siblings ein={p.ein} />
+      <Siblings ein={p.ein} campaign="funder" />
       <Disclosure />
     </Page>
   );
