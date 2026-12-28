@@ -5,6 +5,10 @@ All notable changes to `funder-graph` are documented here. This project follows 
 ## [Unreleased]
 
 ### Added
+- Hosted site: UTM-tagged OpenGrants links, an understated live-opportunity note on funder and
+  recipient pages, optional GA4 / Cloudflare Web Analytics via `GA_MEASUREMENT_ID` and
+  `CF_ANALYTICS_TOKEN`, `/favicon.ico`, word-safe meta descriptions, paginated recipient tables,
+  and `/api/recipients/<ein>.json`.
 - Milestone 4, entity resolution: the Business Master File loaded into the build state with
   the blocking keys precomputed (`build bmf`), and a matcher that resolves each distinct
   recipient tuple once against it with the build spec's exact tiers and confidence bands

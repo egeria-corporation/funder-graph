@@ -25,3 +25,5 @@ data/interim/
 site/node_modules/
 site/.wrangler/
 site/dist/
+site/.dev.vars
+.dev.vars

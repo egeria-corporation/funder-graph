@@ -338,6 +338,17 @@ foundation — "Grants paid by the David and Lucile Packard Foundation, 2019–2
 source filing and vintage stated inline on every page. Architecture in
 [`docs/hosted/architecture.md`](./docs/hosted/architecture.md).
 
+Optional analytics on the hosted site is controlled by Worker env vars, not by a code change.
+Leave both blank to emit no third-party script (the default). Set either or both in
+[`site/wrangler.jsonc`](./site/wrangler.jsonc), in the Cloudflare dashboard, or as Worker vars:
+
+- `GA_MEASUREMENT_ID` — a GA4 measurement ID such as `G-XXXXXXXX`
+- `CF_ANALYTICS_TOKEN` — the Cloudflare Web Analytics site token from the dashboard snippet
+
+The Worker injects the matching snippet into HTML responses when a value is set, and omits it
+when the value is blank. Cached pages stay snippet-free, so turning tracking on or off does not
+wait for the seven-day HTML cache to expire.
+
 ---
 
 ## What this will never do

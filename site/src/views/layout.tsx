@@ -5,10 +5,18 @@
  * read as one program. The CSS is inlined and hand-written, under 15 KB, with no web fonts
  * and no client framework: these pages exist to be read by crawlers and language models, and
  * every byte between them and the facts is cost. No layout shift, because the page is fully
- * formed at first paint. Zero client-side JavaScript.
+ * formed at first paint. Client-side JavaScript is limited to an optional analytics snippet
+ * injected by the Worker when GA_MEASUREMENT_ID or CF_ANALYTICS_TOKEN is set.
  */
 
 import type { FC, PropsWithChildren } from "hono/jsx";
+import { niceName } from "../lib/format";
+import {
+  type OpenGrantsCampaign,
+  openGrantsFunderSearch,
+  openGrantsGrantSearch,
+  openGrantsHome,
+} from "../lib/opengrants";
 
 export const SITE = "funders.opengrants.io";
 export const REPO = "https://github.com/egeria-corporation/funder-graph";
@@ -139,6 +147,9 @@ dl.facts dd { margin: 0; }
 .crumbs { font-size: 14px; color: var(--muted); margin: 26px 0 6px; }
 .crumbs a { color: var(--ink-soft); }
 .notfound { padding: 60px 0 20px; }
+.cta { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; background: var(--paper-tint); font-size: 15px; color: var(--ink-soft); margin: 28px 0 8px; max-width: 76ch; }
+.cta p { margin: 0 0 8px; }
+.cta p:last-child { margin: 0; }
 `;
 
 export type HeadProps = {
@@ -170,6 +181,8 @@ export const Page: FC<PropsWithChildren<HeadProps>> = ({
       <meta property="og:type" content="website" />
       {canonical ? <meta property="og:url" content={canonical} /> : null}
       <meta name="twitter:card" content="summary" />
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      <link rel="icon" href="/favicon.ico" sizes="any" />
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: an authored constant, never
           user input; a stylesheet has to be injected as raw text to be a stylesheet. */}
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
@@ -201,7 +214,7 @@ export const Page: FC<PropsWithChildren<HeadProps>> = ({
         <div class="wrap">
           <span>
             Built by Egeria Corporation · sponsored by{" "}
-            <a href="https://opengrants.io">OpenGrants</a>
+            <a href={openGrantsHome("footer", "sponsor")}>OpenGrants</a>
           </span>
           <nav class="spacer">
             <a href={REPO}>Open source</a>
@@ -232,10 +245,45 @@ export const Disclosure: FC = () => <p class="disclosure">{DISCLOSURE}</p>;
  * on a site whose argument is that it shows its working costs more than the cross-link is
  * worth, so a sibling is added here when it launches rather than in anticipation of it.
  */
-export const Siblings: FC<{ ein: string }> = ({ ein }) => (
+export const Siblings: FC<{ ein: string; campaign?: OpenGrantsCampaign }> = ({
+  ein,
+  campaign = "siblings",
+}) => (
   <p class="siblings">
     The same organization elsewhere in the program:{" "}
     <a href={`https://check.opengrants.io/ein/${ein}`}>exempt status and filing health</a> ·{" "}
-    <a href="https://opengrants.io">open opportunities</a>.
+    <a href={openGrantsHome(campaign, "opportunities")}>open opportunities</a>.
   </p>
 );
+
+/**
+ * Understated handoff from historical 990 rows to live opportunity search. The tone stays
+ * editorial: this site is the filing record; OpenGrants is a separate, free search.
+ */
+export const LiveOpportunities: FC<{
+  name: string;
+  kind: "funder" | "recipient";
+}> = ({ name, kind }) => {
+  const label = niceName(name);
+  const campaign: OpenGrantsCampaign = kind;
+  return (
+    <aside class="cta">
+      <p>
+        The figures on this page are what IRS filings reported. Currently open grants and contracts
+        are a separate dataset.{" "}
+        <a href={openGrantsGrantSearch(label, campaign, "cta-grants")}>
+          Search open opportunities mentioning {label}
+        </a>
+        {kind === "funder" ? (
+          <>
+            , or{" "}
+            <a href={openGrantsFunderSearch(label, campaign, "cta-funder")}>
+              look up {label} as a funder on OpenGrants
+            </a>
+          </>
+        ) : null}
+        . Search is free and does not require an account on this site.
+      </p>
+    </aside>
+  );
+};

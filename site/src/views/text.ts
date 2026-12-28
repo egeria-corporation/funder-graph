@@ -30,7 +30,9 @@ Current dataset version: ${vintage ?? "none published"}
   source filing. The opening paragraph is a self-contained, citable summary.
 - /funders/<ein>/<year>: every grant for one tax year.
 - /recipients/<ein>: who has funded this organization, with amounts, years and match tiers.
+  Large tables are paginated; the complete payload is /api/recipients/<ein>.json.
 - /api/funders/<ein>.json: the funder page's payload as JSON. Not an SLA-backed API.
+- /api/recipients/<ein>.json: the recipient page's payload as JSON. Not an SLA-backed API.
 - /data: the dataset, schema, versions, and a DuckDB query to paste.
 - /methodology: how every number is derived.
 

@@ -27,6 +27,10 @@ export type Env = {
   DATA_PREFIX: string;
   PAYLOAD_BASE_URL: string;
   OPENGRANTS_API_KEY?: string;
+  /** GA4 measurement ID (`G-…`). Blank or unset: no Google tag is emitted. */
+  GA_MEASUREMENT_ID?: string;
+  /** Cloudflare Web Analytics site token. Blank or unset: no beacon is emitted. */
+  CF_ANALYTICS_TOKEN?: string;
 };
 
 export const VINTAGE_KEY = "current_dataset_version";
@@ -37,8 +41,28 @@ export const VINTAGE_KEY = "current_dataset_version";
  */
 export const STAMP_KEY = "current_dataset_stamp";
 
+/**
+ * Isolate-memory cache for the two KV pointers. Production was reading them on every
+ * request (~28M KV reads/month); a 60s TTL keeps a cutover visible within a minute
+ * without paying a KV GET on the hot path.
+ */
+export const POINTER_TTL_MS = 60_000;
+const pointerCache = new Map<string, { value: string | null; at: number }>();
+
+async function pointer(env: Env, key: string, now = Date.now()): Promise<string | null> {
+  const hit = pointerCache.get(key);
+  if (hit && now - hit.at < POINTER_TTL_MS) return hit.value;
+  const value = await env.VINTAGE.get(key);
+  pointerCache.set(key, { value, at: now });
+  return value;
+}
+
+export function resetPointerCache(): void {
+  pointerCache.clear();
+}
+
 export async function currentStamp(env: Env): Promise<string> {
-  return (await env.VINTAGE.get(STAMP_KEY)) ?? "";
+  return (await pointer(env, STAMP_KEY)) ?? "";
 }
 
 /**
@@ -47,7 +71,7 @@ export async function currentStamp(env: Env): Promise<string> {
  * and an empty KV still serves. No dataset at all is a 503, never an empty page.
  */
 export async function currentVintage(env: Env): Promise<string | null> {
-  const fromKv = await env.VINTAGE.get(VINTAGE_KEY);
+  const fromKv = await pointer(env, VINTAGE_KEY);
   if (fromKv) return fromKv;
   const row = await env.DB.prepare(
     "SELECT version FROM dataset_vintage WHERE is_current = 1 ORDER BY built_at DESC LIMIT 1",
