@@ -271,11 +271,15 @@ class TestUnresolved:
         assert r.tier == "U" and r.method == "no_candidates"
 
     def test_individuals_are_never_matched(self, conn) -> None:
-        r = one(conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type="individual"))
+        r = one(
+            conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type="individual")
+        )
         assert r.tier == "U" and r.method == "recipient_type_individual"
 
     def test_governments_are_matched_only_on_an_exact_bmf_legal_name(self, conn) -> None:
-        r = one(conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type="government"))
+        r = one(
+            conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type="government")
+        )
         assert r.ein is not None and r.method.endswith("+government_legal_name")
         r = one(conn, rcpt("FEEDING AMERCA", state="IL", zip5="60601", recipient_type="government"))
         assert r.tier == "U" and r.method == "recipient_type_government"

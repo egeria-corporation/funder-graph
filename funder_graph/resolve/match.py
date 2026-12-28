@@ -220,8 +220,13 @@ def _downgrade(s: _Scored) -> _Scored:
 
 def _score(r: Recipient, c: Candidate, opts: MatchOptions = DEFAULT_OPTIONS) -> _Scored | None:
     s = _score_raw(r, c, opts)
-    if s is not None and opts.downgrade_standalone_sortname and _sort_only(r, c) \
-            and not c.host_label and "exact" in s.method:
+    if (
+        s is not None
+        and opts.downgrade_standalone_sortname
+        and _sort_only(r, c)
+        and not c.host_label
+        and "exact" in s.method
+    ):
         s = _downgrade(s)
     return s
 
@@ -230,8 +235,10 @@ def _sort_only(r: Recipient, c: Candidate) -> bool:
     legal = r.name_normalized == c.name_normalized or (
         r.alias is not None and r.alias == c.name_normalized
     )
-    return not legal and c.sort_name_normalized is not None and (
-        r.name_normalized == c.sort_name_normalized or r.alias == c.sort_name_normalized
+    return (
+        not legal
+        and c.sort_name_normalized is not None
+        and (r.name_normalized == c.sort_name_normalized or r.alias == c.sort_name_normalized)
     )
 
 
@@ -374,7 +381,9 @@ def resolve_one(
         if top.tier == "D":
             return unresolved("probable_not_unique")
     method = top.method + ("+government_legal_name" if r.recipient_type == "government" else "")
-    return _from_candidate(top.candidate, SOURCE_BY_TIER[top.tier], top.confidence, top.tier, method)
+    return _from_candidate(
+        top.candidate, SOURCE_BY_TIER[top.tier], top.confidence, top.tier, method
+    )
 
 
 # --- overrides -----------------------------------------------------------------------------
@@ -506,8 +515,13 @@ def recipients_table(recipients: list[Recipient]) -> pa.Table:
 
 def _candidate(row: tuple) -> Candidate:
     # row: idx, 10 BMF columns, group_exemption, affiliation, sim, sim_legal
-    return Candidate(*row[1:11], sim=float(row[13]), group_exemption=row[11],
-                     affiliation=row[12], sim_legal=float(row[14]))
+    return Candidate(
+        *row[1:11],
+        sim=float(row[13]),
+        group_exemption=row[11],
+        affiliation=row[12],
+        sim_legal=float(row[14]),
+    )
 
 
 def block(
