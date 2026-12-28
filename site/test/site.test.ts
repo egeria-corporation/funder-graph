@@ -4,7 +4,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app, { cacheKey } from "../src/index";
 import { analyticsSnippet, injectAnalytics } from "../src/lib/analytics";
 import { canonicalEin, displayEin, isCanonical } from "../src/lib/ein";
@@ -12,7 +12,15 @@ import { faviconIco } from "../src/lib/favicon";
 import { compactMoney, money, niceName, yearSpan } from "../src/lib/format";
 import { openGrantsGrantSearch, openGrantsHome } from "../src/lib/opengrants";
 import { clipMetaDescription, clippedOnWordBoundary } from "../src/lib/seo";
-import type { Env } from "../src/lib/store";
+import {
+  type Env,
+  POINTER_TTL_MS,
+  STAMP_KEY,
+  VINTAGE_KEY,
+  currentStamp,
+  currentVintage,
+  resetPointerCache,
+} from "../src/lib/store";
 import { TABLE_PAGE } from "../src/lib/tables";
 import type { FunderPayload, RecipientPayload } from "../src/lib/types";
 import {
@@ -30,6 +38,14 @@ const payload = JSON.parse(
 ) as FunderPayload;
 
 const ORIGIN = "https://funders.opengrants.io";
+
+beforeEach(() => {
+  resetPointerCache();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function html(node: unknown): string {
   return String(node);
@@ -401,6 +417,47 @@ describe("recipient pages, analytics, and favicons", () => {
       "<script></script>",
     );
     expect(injected).toContain("<script></script></head>");
+  });
+});
+
+describe("the KV pointer cache", () => {
+  it("reads current_dataset_version and current_dataset_stamp once per isolate per minute", async () => {
+    const gets: string[] = [];
+    const e = env({
+      VINTAGE: {
+        get: async (key: string) => {
+          gets.push(key);
+          return key === VINTAGE_KEY ? "2026.09.0" : "stamp-1";
+        },
+      } as unknown as KVNamespace,
+    });
+    expect(await currentVintage(e)).toBe("2026.09.0");
+    expect(await currentVintage(e)).toBe("2026.09.0");
+    expect(await currentStamp(e)).toBe("stamp-1");
+    expect(await currentStamp(e)).toBe("stamp-1");
+    expect(gets).toEqual([VINTAGE_KEY, STAMP_KEY]);
+  });
+
+  it("picks up a flipped vintage after POINTER_TTL_MS", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-22T00:00:00Z"));
+    let version = "2026.09.0";
+    let reads = 0;
+    const e = env({
+      VINTAGE: {
+        get: async (key: string) => {
+          reads += 1;
+          return key === VINTAGE_KEY ? version : "";
+        },
+      } as unknown as KVNamespace,
+    });
+    expect(await currentVintage(e)).toBe("2026.09.0");
+    version = "2026.10.0";
+    expect(await currentVintage(e)).toBe("2026.09.0");
+    expect(reads).toBe(1);
+    vi.advanceTimersByTime(POINTER_TTL_MS);
+    expect(await currentVintage(e)).toBe("2026.10.0");
+    expect(reads).toBe(2);
   });
 });
 

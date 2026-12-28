@@ -37,7 +37,7 @@
     // code change is not required to turn tracking on. Cached HTML stays snippet-free;
     // the Worker injects the tag on the way out, so a var flip takes effect immediately.
     // GA_MEASUREMENT_ID: GA4 ID, e.g. "G-XXXXXXXX".
-    "GA_MEASUREMENT_ID": "",
+    "GA_MEASUREMENT_ID": "G-3PL114JXKN",
     // CF_ANALYTICS_TOKEN: Cloudflare Web Analytics site token from the dashboard snippet.
     "CF_ANALYTICS_TOKEN": ""
   },
