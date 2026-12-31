@@ -31,6 +31,10 @@ export type Env = {
   GA_MEASUREMENT_ID?: string;
   /** Cloudflare Web Analytics site token. Blank or unset: no beacon is emitted. */
   CF_ANALYTICS_TOKEN?: string;
+  /** OpenGrants signup URL. Defaults to https://ops.opengrants.io/. */
+  OPENGRANTS_SIGNUP_URL?: string;
+  /** HMAC secret for /track/unsubscribe tokens. Unset: unsubscribe skips the delete. */
+  TRACK_SECRET?: string;
 };
 
 export const VINTAGE_KEY = "current_dataset_version";

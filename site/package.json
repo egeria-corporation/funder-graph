@@ -11,7 +11,9 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "db:schema:local": "wrangler d1 execute funder-graph --local --file=./schema.sql",
-    "db:schema:remote": "wrangler d1 execute funder-graph --remote --file=./schema.sql"
+    "db:schema:remote": "wrangler d1 execute funder-graph --remote --file=./schema.sql",
+    "db:migrate:local": "wrangler d1 migrations apply funder-graph --local",
+    "db:migrate:remote": "wrangler d1 migrations apply funder-graph --remote"
   },
   "dependencies": {
     "hono": "^4.6.0"

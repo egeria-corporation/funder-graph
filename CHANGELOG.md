@@ -5,6 +5,12 @@ All notable changes to `funder-graph` are documented here. This project follows 
 ## [Unreleased]
 
 ### Added
+- Hosted site: three quiet conversion loops — a "track this funder" email follow (`POST /track`,
+  D1 `follows`, confirmation page, HMAC unsubscribe), exact-EIN OpenGrants grant links from an
+  optional R2 `ops-map.json` built by `scripts/build_ops_map.py`, and an embeddable recipient
+  badge at `/badge/<ein>.svg`. GA4 events fire only when `GA_MEASUREMENT_ID` is set. Paid
+  landings (`utm_*`, `gclid`, `li_fat_id`, `fbclid`) keep their attribution on OpenGrants
+  click-throughs; organic visits still use `utm_source=funders`.
 - Persistent suppression list at `data/overrides/suppressions.json`. Publish drops matching
   recipient and funder EINs from the Parquet and the manifest aggregates; the site build
   drops their payloads, D1 rows, and sitemap entries; the Worker returns 404 for those

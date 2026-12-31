@@ -1,0 +1,57 @@
+{
+  "funders": [
+    {
+      "id": "f-packard",
+      "ein": "94-2278431",
+      "slug": "david-and-lucile-packard-foundation",
+      "name": "The David and Lucile Packard Foundation"
+    },
+    {
+      "id": "f-other",
+      "ein": "13-1684331",
+      "slug": "ford-foundation",
+      "name": "Ford Foundation"
+    },
+    {
+      "id": "f-unknown",
+      "ein": "12-3456789",
+      "slug": "not-in-funder-graph",
+      "name": "Not In Funder Graph"
+    },
+    {
+      "id": "f-merged",
+      "ein": "84-6725611",
+      "slug": "merged-away",
+      "name": "Merged Away",
+      "merged_into": "f-packard"
+    }
+  ],
+  "grants": [
+    {
+      "funder_id": "f-packard",
+      "slug": "packard-ocean-science",
+      "title": "Ocean Science",
+      "deadline_date": "2026-06-01",
+      "status": "open"
+    },
+    {
+      "funder_id": "f-packard",
+      "slug": "packard-closed",
+      "title": "Closed cycle",
+      "status": "closed"
+    },
+    {
+      "funder_id": "f-other",
+      "slug": "ford-future",
+      "title": "Future Leaders",
+      "deadline_date": null,
+      "status": "open"
+    },
+    {
+      "funder_id": "f-unknown",
+      "slug": "unknown-grant",
+      "title": "Should not appear",
+      "status": "open"
+    }
+  ]
+}

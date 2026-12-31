@@ -21,10 +21,12 @@ import {
   plural,
   yearSpan,
 } from "../lib/format";
+import type { OpsFunder } from "../lib/opsmap";
 import { clipMetaDescription } from "../lib/seo";
 import { TABLE_PAGE, pageSlice } from "../lib/tables";
 import type { FunderPayload, GrantRow, Tier, TopRecipient, YearPage } from "../lib/types";
 import { DATA_URL, Disclosure, LiveOpportunities, Page, Siblings } from "./layout";
+import { TrackCard } from "./loops";
 
 /** Summary pages stay readable; year pages still carry the complete list for that year. */
 export const FUNDER_GRANT_PREVIEW = 100;
@@ -422,11 +424,13 @@ const VerificationNote: FC = () => (
   </p>
 );
 
-export const Funder: FC<{ payload: FunderPayload; canonical: string; origin: string }> = ({
-  payload: p,
-  canonical,
-  origin,
-}) => (
+export const Funder: FC<{
+  payload: FunderPayload;
+  canonical: string;
+  origin: string;
+  ops?: OpsFunder | null;
+  showTrack?: boolean;
+}> = ({ payload: p, canonical, origin, ops, showTrack = true }) => (
   <Page
     title={funderTitle(p)}
     description={funderMetaDescription(p)}
@@ -435,7 +439,10 @@ export const Funder: FC<{ payload: FunderPayload; canonical: string; origin: str
   >
     <Head p={p} />
     <p class="summary">{funderSummary(p)}</p>
-    <LiveOpportunities name={p.name} kind="funder" />
+    <LiveOpportunities name={p.name} kind="funder" ops={ops} />
+    {showTrack ? (
+      <TrackCard ein={p.ein} name={p.name} followRole="funder" pagePath={`/funders/${p.ein}`} />
+    ) : null}
     <Cards p={p} />
     <section>
       <h2>By tax year</h2>
@@ -494,7 +501,8 @@ export const FunderYear: FC<{
   page: number;
   canonical: string;
   origin: string;
-}> = ({ payload: p, year, yearPage, page, canonical, origin }) => {
+  ops?: OpsFunder | null;
+}> = ({ payload: p, year, yearPage, page, canonical, origin, ops }) => {
   const rows = yearPage ? yearPage.grants : p.recent_grants.filter((g) => g.tax_year === year);
   const pages = yearPage?.pages ?? 1;
   const paidYear = p.years.find((y) => y.tax_year === year && y.amount_type === "paid");
@@ -519,7 +527,7 @@ export const FunderYear: FC<{
         {plural(paidYear?.count ?? rows.length, "grant")} paid totaling {money(paidYear?.usd ?? 0)}.
         Dataset version {p.dataset_version}, built {isoDate(p.built_at)}.
       </p>
-      <LiveOpportunities name={p.name} kind="funder" />
+      <LiveOpportunities name={p.name} kind="funder" ops={ops} />
       <div class="years">
         {p.years
           .filter((y) => y.amount_type === "paid" && y.tax_year != null)

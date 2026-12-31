@@ -77,7 +77,15 @@ export const DataPage: FC<{ vintage: Vintage | null; version: string; canonical:
       The pages on this site are one view of a public dataset. The dataset is the product: every
       grant a foundation reported paying, as Parquet, with a checksummed manifest, queryable over
       HTTPS from DuckDB with nothing installed and no account. Currently open opportunities are
-      indexed separately on <a href={openGrantsHome("data", "opportunities")}>OpenGrants</a>.
+      indexed separately on{" "}
+      <a
+        href={openGrantsHome("data", "opportunities")}
+        data-og-loop="data"
+        data-og-placement="opportunities"
+      >
+        OpenGrants
+      </a>
+      .
     </p>
     <dl class="facts">
       <dt>Current version</dt>
@@ -327,11 +335,17 @@ export const About: FC<{ canonical: string }> = ({ canonical }) => (
       </p>
       <p>
         funder-graph is built and maintained by Egeria Corporation and sponsored by{" "}
-        <a href={openGrantsHome("about", "sponsor")}>OpenGrants</a>. The pipeline, the field
-        mapping, the matcher and this site are open source under the Apache License 2.0 at{" "}
-        <a href={REPO}>github.com/egeria-corporation/funder-graph</a>. Corrections to a match are
-        welcome as pull requests against the overrides files; each one is reviewed against the
-        filing and the Business Master File.
+        <a
+          href={openGrantsHome("about", "sponsor")}
+          data-og-loop="about"
+          data-og-placement="sponsor"
+        >
+          OpenGrants
+        </a>
+        . The pipeline, the field mapping, the matcher and this site are open source under the
+        Apache License 2.0 at <a href={REPO}>github.com/egeria-corporation/funder-graph</a>.
+        Corrections to a match are welcome as pull requests against the overrides files; each one is
+        reviewed against the filing and the Business Master File.
       </p>
       <p>
         It stands on the work of others: the Nonprofit Open Data Collective's IRS E-file Master
@@ -341,12 +355,32 @@ export const About: FC<{ canonical: string }> = ({ canonical }) => (
       <p>
         It has sibling sites that reference the same organizations by EIN:{" "}
         <a href="https://check.opengrants.io">check.opengrants.io</a> for exempt status and filing
-        health, and <a href={openGrantsHome("about", "opportunities")}>opengrants.io</a> for open
-        opportunities.
+        health, and{" "}
+        <a
+          href={openGrantsHome("about", "opportunities")}
+          data-og-loop="about"
+          data-og-placement="opportunities"
+        >
+          opengrants.io
+        </a>{" "}
+        for open opportunities.
       </p>
       <p>
-        No accounts and no write path. It is a read-only view of a public dataset. Request logs are
-        the default; optional analytics load only when the operator sets a measurement ID.
+        The dataset pages themselves stay a read-only view of public filings. Request logs are the
+        default; optional analytics load only when the operator sets a measurement ID.
+      </p>
+      <h2 id="privacy">Privacy note</h2>
+      <p>
+        If you ask to be notified when a funder posts an open grant, this site stores the email
+        address you enter, the EIN of the page you were on, whether that page was a funder or a
+        recipient, the page path, the time of the request, and any campaign tags or referrer the
+        browser sent. That row is used only to send the alert. It is not sold, and it is not shown
+        on any public page.
+      </p>
+      <p>
+        To stop the alerts, use the unsubscribe link in the message, reply to that email, or write
+        to the maintainers through the <a href={REPO}>source repository</a>. Cached pages never
+        include a submitted address.
       </p>
     </div>
     <Disclosure />

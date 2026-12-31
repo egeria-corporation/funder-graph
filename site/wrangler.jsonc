@@ -18,7 +18,8 @@
     {
       "binding": "DB",
       "database_name": "funder-graph",
-      "database_id": "7b25ae66-0ffe-4fc3-ba25-8a4faaf4b6a3"
+      "database_id": "7b25ae66-0ffe-4fc3-ba25-8a4faaf4b6a3",
+      "migrations_dir": "migrations"
     }
   ],
 
@@ -39,7 +40,9 @@
     // GA_MEASUREMENT_ID: GA4 ID, e.g. "G-XXXXXXXX".
     "GA_MEASUREMENT_ID": "G-3PL114JXKN",
     // CF_ANALYTICS_TOKEN: Cloudflare Web Analytics site token from the dashboard snippet.
-    "CF_ANALYTICS_TOKEN": ""
+    "CF_ANALYTICS_TOKEN": "",
+    // Soft-sell confirmation page. Override in the dashboard if the signup path changes.
+    "OPENGRANTS_SIGNUP_URL": "https://ops.opengrants.io/"
   },
 
   "routes": [

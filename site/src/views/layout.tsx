@@ -5,18 +5,21 @@
  * read as one program. The CSS is inlined and hand-written, under 15 KB, with no web fonts
  * and no client framework: these pages exist to be read by crawlers and language models, and
  * every byte between them and the facts is cost. No layout shift, because the page is fully
- * formed at first paint. Client-side JavaScript is limited to an optional analytics snippet
- * injected by the Worker when GA_MEASUREMENT_ID or CF_ANALYTICS_TOKEN is set.
+ * formed at first paint. Client-side JavaScript is limited to a first-party paid-attribution
+ * rewrite and an optional analytics snippet injected by the Worker.
  */
 
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { niceName } from "../lib/format";
 import {
   type OpenGrantsCampaign,
+  openGrantsFunder,
   openGrantsFunderSearch,
+  openGrantsGrant,
   openGrantsGrantSearch,
   openGrantsHome,
 } from "../lib/opengrants";
+import type { OpsFunder } from "../lib/opsmap";
 
 export const SITE = "funders.opengrants.io";
 export const REPO = "https://github.com/egeria-corporation/funder-graph";
@@ -150,6 +153,24 @@ dl.facts dd { margin: 0; }
 .cta { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; background: var(--paper-tint); font-size: 15px; color: var(--ink-soft); margin: 28px 0 8px; max-width: 76ch; }
 .cta p { margin: 0 0 8px; }
 .cta p:last-child { margin: 0; }
+.cta ul { margin: 8px 0 0; padding-left: 1.2em; }
+.cta li { margin: 4px 0; }
+.track { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; background: var(--paper); margin: 20px 0 8px; max-width: 76ch; }
+.track h2 { font-size: 1.05rem; margin: 0 0 8px; }
+.track.compact { padding: 12px 16px; }
+.track.compact h2 { font-size: 0.98rem; }
+.track p { margin: 0 0 10px; font-size: 15px; color: var(--ink-soft); }
+form.track-form { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+form.track-form input[type="email"] { flex: 1 1 220px; font: inherit; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
+form.track-form input[type="email"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+form.track-form button { font: inherit; font-weight: 600; padding: 10px 16px; border: 0; border-radius: var(--radius); background: var(--accent); color: #fff; cursor: pointer; }
+@media (prefers-color-scheme: dark) { form.track-form button { color: #0c1a16; } }
+.track .privacy { font-size: 13.5px; color: var(--muted); margin: 0; }
+.badge-embed { margin: 20px 0 8px; max-width: 76ch; }
+.badge-embed summary { cursor: pointer; color: var(--ink-soft); font-size: 15px; }
+.badge-embed textarea { width: 100%; min-height: 5.5em; margin: 10px 0 8px; font-family: var(--mono); font-size: 13px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper-tint); color: var(--ink); }
+.badge-embed button { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); cursor: pointer; }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 `;
 
 export type HeadProps = {
@@ -214,7 +235,13 @@ export const Page: FC<PropsWithChildren<HeadProps>> = ({
         <div class="wrap">
           <span>
             Built by Egeria Corporation · sponsored by{" "}
-            <a href={openGrantsHome("footer", "sponsor")}>OpenGrants</a>
+            <a
+              href={openGrantsHome("footer", "sponsor")}
+              data-og-loop="footer"
+              data-og-placement="sponsor"
+            >
+              OpenGrants
+            </a>
           </span>
           <nav class="spacer">
             <a href={REPO}>Open source</a>
@@ -252,7 +279,14 @@ export const Siblings: FC<{ ein: string; campaign?: OpenGrantsCampaign }> = ({
   <p class="siblings">
     The same organization elsewhere in the program:{" "}
     <a href={`https://check.opengrants.io/ein/${ein}`}>exempt status and filing health</a> ·{" "}
-    <a href={openGrantsHome(campaign, "opportunities")}>open opportunities</a>.
+    <a
+      href={openGrantsHome(campaign, "opportunities")}
+      data-og-loop={campaign}
+      data-og-placement="opportunities"
+    >
+      open opportunities
+    </a>
+    .
   </p>
 );
 
@@ -263,21 +297,68 @@ export const Siblings: FC<{ ein: string; campaign?: OpenGrantsCampaign }> = ({
 export const LiveOpportunities: FC<{
   name: string;
   kind: "funder" | "recipient";
-}> = ({ name, kind }) => {
+  ops?: OpsFunder | null;
+}> = ({ name, kind, ops }) => {
   const label = niceName(name);
-  const campaign: OpenGrantsCampaign = kind;
+  const campaign: OpenGrantsCampaign = "open-grants";
+  if (kind === "funder" && ops) {
+    const grants = ops.open_grants.slice(0, 5);
+    return (
+      <aside class="cta">
+        <p>
+          The figures on this page are what IRS filings reported. Currently open grants from this
+          funder are listed on OpenGrants
+          {grants.length === 0 ? "." : ":"}
+        </p>
+        {grants.length > 0 ? (
+          <ul>
+            {grants.map((g) => (
+              <li>
+                <a
+                  href={openGrantsGrant(g.slug, campaign, "exact-grant")}
+                  data-og-loop="open-grants"
+                  data-og-placement="exact-grant"
+                >
+                  {g.title}
+                </a>
+                {g.deadline ? <span class="tag"> · deadline {g.deadline}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p>
+          <a
+            href={openGrantsFunder(ops.funder_slug, campaign, "exact-funder")}
+            data-og-loop="open-grants"
+            data-og-placement="exact-funder"
+          >
+            {label} on OpenGrants
+          </a>
+          . Search is free and does not require an account on this site.
+        </p>
+      </aside>
+    );
+  }
   return (
     <aside class="cta">
       <p>
         The figures on this page are what IRS filings reported. Currently open grants and contracts
         are a separate dataset.{" "}
-        <a href={openGrantsGrantSearch(label, campaign, "cta-grants")}>
+        <a
+          href={openGrantsGrantSearch(label, campaign, "cta-grants")}
+          data-og-loop="open-grants"
+          data-og-placement="cta-grants"
+        >
           Search open opportunities mentioning {label}
         </a>
         {kind === "funder" ? (
           <>
             , or{" "}
-            <a href={openGrantsFunderSearch(label, campaign, "cta-funder")}>
+            <a
+              href={openGrantsFunderSearch(label, campaign, "cta-funder")}
+              data-og-loop="open-grants"
+              data-og-placement="cta-funder"
+            >
               look up {label} as a funder on OpenGrants
             </a>
           </>

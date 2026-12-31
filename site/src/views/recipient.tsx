@@ -9,6 +9,7 @@
  */
 
 import type { FC } from "hono/jsx";
+import { badgeLabel, badgeSnippet } from "../lib/badge";
 import { displayEin } from "../lib/ein";
 import {
   TIER_CLASS,
@@ -25,6 +26,7 @@ import { TABLE_PAGE, pageCount, pageSlice } from "../lib/tables";
 import type { RecipientPayload, Tier } from "../lib/types";
 import { GrantsTable, TierLegend } from "./funder";
 import { DATA_URL, Disclosure, LiveOpportunities, Page, Siblings } from "./layout";
+import { BadgeEmbed, TrackCard } from "./loops";
 
 function title(p: RecipientPayload): string {
   const t = p.totals;
@@ -115,7 +117,9 @@ export const Recipient: FC<{
   canonical: string;
   origin: string;
   page?: number;
-}> = ({ payload: p, canonical, origin, page = 1 }) => {
+  showTrack?: boolean;
+  showBadge?: boolean;
+}> = ({ payload: p, canonical, origin, page = 1, showTrack = true, showBadge = true }) => {
   const funders = page === 1 ? pageSlice(p.funders, 1) : [];
   const grants = pageSlice(p.recent_grants, page);
   const pages = pageCount(p.recent_grants.length);
@@ -138,6 +142,22 @@ export const Recipient: FC<{
       </p>
       <p class="summary">{recipientSummary(p)}</p>
       <LiveOpportunities name={p.name} kind="recipient" />
+      {showTrack ? (
+        <TrackCard
+          ein={p.ein}
+          name={p.name}
+          followRole="recipient"
+          pagePath={`/recipients/${p.ein}`}
+          compact
+        />
+      ) : null}
+      {showBadge && page === 1 ? (
+        <BadgeEmbed
+          snippet={badgeSnippet(origin, p.ein, badgeLabel(p.totals.funder_count))}
+          previewSrc={`/badge/${p.ein}.svg`}
+          alt={badgeLabel(p.totals.funder_count)}
+        />
+      ) : null}
       <div class="grid">
         <div class="card">
           <h3>Grants received</h3>
