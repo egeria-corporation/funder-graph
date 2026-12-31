@@ -5,6 +5,22 @@ All notable changes to `funder-graph` are documented here. This project follows 
 ## [Unreleased]
 
 ### Added
+- Persistent suppression list at `data/overrides/suppressions.json`. Publish drops matching
+  recipient and funder EINs from the Parquet and the manifest aggregates; the site build
+  drops their payloads, D1 rows, and sitemap entries; the Worker returns 404 for those
+  EINs. Seeded with recipient EIN `823479028` (JK Business Development LLC, OG-0018).
+
+### Fixed (OG-0004, dataset 2026.10.0)
+- Recipients were matched to IRS group-exemption chapters through the BMF sort name (for
+  example a university matched to a student chapter). An exact hit on a chapter's SORT_NAME
+  alone is now refused, a recipient name that is a chapter's host-institution label resolves
+  only on an exact legal-name match, a standalone SORT_NAME-only match drops one tier, and
+  chapter Jaro-Winkler uses the legal name only.
+- Recipients listed as government on Part XV (or by name) are matched only on an exact BMF
+  legal-name match (previously: governments were never matched), and a government
+  recipient that reports an EIN keeps it.
+
+### Added
 - Hosted site: UTM-tagged OpenGrants links, an understated live-opportunity note on funder and
   recipient pages, optional GA4 / Cloudflare Web Analytics via `GA_MEASUREMENT_ID` and
   `CF_ANALYTICS_TOKEN`, `/favicon.ico`, word-safe meta descriptions, paginated recipient tables,

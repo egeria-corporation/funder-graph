@@ -61,6 +61,8 @@ _GOVERNMENT = re.compile(
     re.I,
 )
 
+_GOV_STATUS = re.compile(r"GOV(ERNMENT(AL)?|T)?\b|GOV:", re.I)
+
 # Tokens that make a "person name" not a person. Filers put organization names in
 # RecipientPersonNm routinely; the spec's own rule is "populated *with no organizational
 # tokens*", and this is the token list that clause needs.
@@ -152,6 +154,10 @@ class GrantRow:
         if person and not self.recipient_name_raw and not _ORG_TOKENS.search(person):
             return "individual"
         name = self.recipient_name_raw or person
+        # OG-0004: the filer's own Part XV status ("GOV", "GOVERNMENT", "GOV: 170(C)(1)") is the
+        # strongest government signal we have; government units are not in the BMF.
+        if self.foundation_status and _GOV_STATUS.match(self.foundation_status.strip()):
+            return "government"
         if name and _GOVERNMENT.search(name):
             return "government"
         if name:

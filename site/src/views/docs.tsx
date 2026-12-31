@@ -293,6 +293,15 @@ export const Methodology: FC<{ canonical: string }> = ({ canonical }) => (
         forms. They are tagged at parse time and excluded from the edge list, the pages, and the
         published dataset's default view. Publishing named individuals would serve nobody.
       </p>
+
+      <h2 id="suppressions">Removals that have to stick</h2>
+      <p>
+        An organization can ask to be taken off this site and out of the published dataset. Those
+        EINs live in a version-controlled suppression list in the repository. The next publish drops
+        their grant rows from the Parquet and from the aggregates; the next site build drops their
+        pages, search rows, and sitemap entries; and a request for a suppressed EIN returns 404. A
+        delete that is not on that list would come back on the following rebuild.
+      </p>
     </div>
     <Disclosure />
   </Page>

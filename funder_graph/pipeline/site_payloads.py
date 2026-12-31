@@ -38,6 +38,8 @@ from pathlib import Path
 
 import duckdb
 
+from funder_graph.suppressions import Suppressions, load_suppressions
+
 CHUNK_THRESHOLD = 2_000  # grant rows; above this a funder is split by tax year
 PAGE_ROWS = 1_000  # rows per page inside a chunked year; a Worker parses one page per request
 TOP_RECIPIENTS = 250
@@ -548,6 +550,8 @@ def build_site(
     now: datetime | None = None,
     bmf_csv: str | None = None,
     version: str | None = None,
+    suppressions: Suppressions | None = None,
+    suppressions_path: Path | None = None,
 ) -> SiteBuild:
     """Write every payload for the dataset in ``parquet_dir`` under ``out_root/<version>/``.
 
@@ -562,8 +566,13 @@ def build_site(
     if not files:
         raise FileNotFoundError(f"no grants partitions under {parquet_dir}")
     conn = duckdb.connect()
+    withheld = suppressions if suppressions is not None else load_suppressions(suppressions_path)
+    # Filter the view, not the templates: every payload, D1 row, and sitemap URL is derived
+    # from `grants`, so a suppressed EIN never becomes a page even if local Parquet still
+    # holds the row. Publish applies the same list to the files consumers download.
     conn.execute(
-        f"CREATE VIEW grants AS SELECT * FROM read_parquet({_list(files)}, hive_partitioning = true)"
+        f"CREATE VIEW grants AS SELECT * FROM read_parquet({_list(files)}, hive_partitioning = true) "
+        f"WHERE {withheld.sql_predicate()}"
     )
     if bmf_csv and Path(bmf_csv).is_dir():
         # A directory means every CSV in it; a glob on the command line gets expanded by the
@@ -640,6 +649,7 @@ def build_site(
             "pruned": build.pruned,
             "d1_files": seq,
             "states": states,
+            "suppressions": withheld.summary(),
         },
     )
     conn.close()

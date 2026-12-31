@@ -263,7 +263,8 @@ workflow, not a Worker — it is a long batch job.
 
 1. Read the new `manifest.json`; confirm row counts and checksums.
 2. From DuckDB, emit per-funder and per-recipient JSON payloads to R2 under the new version prefix.
-   Chunk any entity above the row threshold.
+   Chunk any entity above the row threshold. EINs on `data/overrides/suppressions.json` are
+   excluded from the payloads, the D1 index, and the sitemaps; the Worker also 404s those EINs.
 3. Build the D1 index into a **new** set of tables, verify counts, then swap. Never mutate the live
    index in place — a half-written index serving traffic is worse than a stale one.
 4. Generate sitemaps, gzip, upload to R2 under the new version prefix.

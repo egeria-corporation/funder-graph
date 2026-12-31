@@ -35,6 +35,7 @@ from typing import Protocol
 import duckdb
 
 from funder_graph.pipeline.write import COLUMNS, ROW_GROUP_SIZE
+from funder_graph.suppressions import Suppressions, load_suppressions
 
 DATASET_LICENSE = "Apache-2.0"
 DEFAULT_BUCKET = "opengrants-data"
@@ -73,6 +74,9 @@ class Manifest:
     # reasonably infers the tiers were measured; they are targets until the labelled set
     # exists. See ``matching_status``.
     matching: dict = field(default_factory=dict)
+    # EINs withheld from this release. The rows are gone from the Parquet; this records
+    # which list produced that cut so a later rebuild can be checked against it.
+    suppressions: dict = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=False) + "\n"
@@ -138,11 +142,16 @@ def stage(
     bmf_vintage: str | None = None,
     matching: dict | None = None,
     now: datetime | None = None,
+    suppressions: Suppressions | None = None,
+    suppressions_path: Path | None = None,
 ) -> Manifest:
     """Merge each year's shards into one sorted object under ``staging_dir/<version>/``.
 
     ``dataset_version`` defaults to the one the rows carry; if given, it must agree with them.
     A staging directory for the version is replaced wholesale.
+
+    Suppressed EINs are dropped here, not later: the published Parquet and the aggregates
+    in the manifest are what consumers query, so a privacy removal has to survive a rebuild.
     """
     years = _year_dirs(parquet_dir)
     if not years:
@@ -160,22 +169,35 @@ def stage(
         raise PublishError(f"rows carry dataset_version {found[0]}, not {dataset_version}")
     dataset_version = found[0]
     concordance_version = sorted({c for _, c in versions if c})[0] if versions else None
+    withheld = suppressions if suppressions is not None else load_suppressions(suppressions_path)
+    keep = withheld.sql_predicate()
 
     root = staging_dir / dataset_version
     if root.exists():
         shutil.rmtree(root)
     files: list[PublishedFile] = []
+    rows_excluded = 0
     for year, shards in years:
         rel = f"grants/filing_year={year}/part-0000.parquet"
         out = root / rel
         out.parent.mkdir(parents=True, exist_ok=True)
+        source = f"read_parquet({_list(shards)}, hive_partitioning = false)"
+        (before,) = conn.execute(f"SELECT COUNT(*) FROM {source}").fetchone()
         conn.execute(
-            f"COPY (SELECT * FROM read_parquet({_list(shards)}, hive_partitioning = false) "
+            f"COPY (SELECT * FROM {source} WHERE {keep} "
             "ORDER BY funder_ein, tax_year NULLS FIRST, amount_usd DESC NULLS LAST) "
             f"TO '{out.as_posix()}' (FORMAT PARQUET, COMPRESSION zstd, ROW_GROUP_SIZE {ROW_GROUP_SIZE})"
         )
         (rows,) = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{out.as_posix()}')").fetchone()
+        rows_excluded += before - rows
+        if rows == 0:
+            out.unlink()
+            continue
         files.append(PublishedFile(rel, year, out.stat().st_size, _sha256(out), rows))
+
+    if not files:
+        conn.close()
+        raise PublishError("every grant row was suppressed; nothing to publish")
 
     staged = [root / f.path for f in files]
     totals = conn.execute(
@@ -193,11 +215,12 @@ def stage(
         bmf_vintage=bmf_vintage,
         license=DATASET_LICENSE,
         columns=list(COLUMNS),
-        filing_years=[y for y, _ in years],
+        filing_years=[f.filing_year for f in files],
         files=files,
         rows={"total": sum(f.rows for f in files), **{k: n for k, n in totals}},
         match_tiers={k or "null": n for k, n in tiers},
         matching=matching or {},
+        suppressions={**withheld.summary(), "rows_excluded": rows_excluded},
     )
     (root / "manifest.json").write_text(manifest.to_json(), encoding="utf-8")
     return manifest

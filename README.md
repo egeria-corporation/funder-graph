@@ -221,7 +221,7 @@ Companion tables published alongside `grants`:
 | B | 0.90–0.94 | `bmf_deterministic` | No EIN on the filing. Normalized name plus ZIP5 plus state matched exactly one BMF record. |
 | C | 0.75–0.89 | `bmf_strong` | Normalized name plus state matched exactly one BMF record, or a high string-similarity match confirmed by ZIP. |
 | D | 0.50–0.74 | `bmf_probable` | Fuzzy name match within state produced a single candidate above threshold, with no corroborating address signal. **This is a guess with a number attached to it.** |
-| U | `NULL` | `unresolved` | No match, or several equally good candidates, or the recipient is an individual or a government body. |
+| U | `NULL` | `unresolved` | No match, or several equally good candidates, or the recipient is an individual, or a government body without an exact BMF legal-name match (governments are matched only on an exact BMF legal-name match). |
 
 **The CLI defaults to `--min-confidence 0.90`, and so should you.** Tier D rows are included in
 the published dataset because throwing away information is worse than labeling it, not because
@@ -301,6 +301,12 @@ and a citation.
 - **Individual grantees are excluded from the edge list.** 990-PF scholarship payments to natural
   persons are tagged `recipient_type = 'individual'` and filtered out of the default view. They
   are not the funding graph and publishing named individuals serves nobody.
+- **Privacy removals are a suppression list, not a one-off delete.** An organization that asks
+  to be taken out of the published dataset and the hosted site is recorded by EIN in
+  [`data/overrides/suppressions.json`](./data/overrides/suppressions.json). Publish drops those
+  rows from the Parquet and the aggregates; the site build drops the pages, search rows, and
+  sitemap entries; a request for a suppressed EIN returns 404. A delete that is not on that
+  list would return on the next rebuild.
 - **Source datasets and cadence:** IRS Form 990 series bulk e-file XML
   ([source](https://www.irs.gov/charities-non-profits/form-990-series-downloads)), monthly. IRS
   Exempt Organizations Business Master File

@@ -60,6 +60,8 @@ overlap across years. Every total on this site is grants paid. Do not add the tw
 ## What is not here
 
 - Grants to named individuals (scholarships, hardship payments): excluded everywhere.
+- Organizations removed at their request: listed in the repository suppression list and
+  omitted from the published Parquet, the pages, search, and the sitemaps.
 - Paper filers and most returns for tax years before 2019: not in the IRS e-file corpus.
 - Foundations whose grantee list is an attachment the XML does not carry: their stated
   total is recorded, their rows are not visible. Absence is not evidence of no grantmaking.

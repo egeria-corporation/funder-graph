@@ -37,6 +37,7 @@ import {
   topFunders,
   vintageInfo,
 } from "./lib/store";
+import { isSuppressedFunder, isSuppressedHit, isSuppressedRecipient } from "./lib/suppressions";
 import { clampPage, pageCount } from "./lib/tables";
 import { Browse, BrowseIndex } from "./views/browse";
 import { DataIndex, type DatasetVersion } from "./views/dataindex";
@@ -108,7 +109,7 @@ const DAY = 86_400;
 const MINUTE = 60;
 // Bump on any change to what a cached page contains that the vintage does not capture (a
 // template change, a payload layout change). The vintage handles data; this handles code.
-const CACHE_EPOCH = "6";
+const CACHE_EPOCH = "7";
 
 function cacheControl(seconds = WEEK): string {
   return `public, max-age=${seconds}, stale-while-revalidate=${DAY}`;
@@ -210,6 +211,11 @@ app.get("/funders/:ein", async (c) => {
   if (typeof ein !== "string") return ein;
   const v = await requireVintage(c);
   if (v instanceof Response) return v;
+  if (isSuppressedFunder(ein)) {
+    return c.html(<NotFound ein={ein} kind="funder" />, 404, {
+      "cache-control": cacheControl(MINUTE),
+    });
+  }
   return cached(c, v, async () => {
     const row = await funderIndex(c.env, ein);
     const payload = row ? await funderPayload(c.env, v, row) : null;
@@ -244,6 +250,11 @@ app.get("/funders/:ein/:year{[0-9]{4}}", async (c) => {
   const page = Math.max(1, Number(c.req.query("page") ?? "1") || 1);
   const v = await requireVintage(c);
   if (v instanceof Response) return v;
+  if (isSuppressedFunder(ein)) {
+    return c.html(<NotFound ein={ein} kind="funder" />, 404, {
+      "cache-control": cacheControl(MINUTE),
+    });
+  }
   return cached(c, v, async () => {
     const row = await funderIndex(c.env, ein);
     const payload = row ? await funderPayload(c.env, v, row) : null;
@@ -280,6 +291,11 @@ app.get("/recipients/:ein", async (c) => {
   const requested = Math.max(1, Number(c.req.query("page") ?? "1") || 1);
   const v = await requireVintage(c);
   if (v instanceof Response) return v;
+  if (isSuppressedRecipient(ein)) {
+    return c.html(<NotFound ein={ein} kind="recipient" />, 404, {
+      "cache-control": cacheControl(MINUTE),
+    });
+  }
   return cached(c, v, async () => {
     const row = await recipientIndex(c.env, ein);
     const payload = row ? await recipientPayload(c.env, v, row) : null;
@@ -329,13 +345,22 @@ app.get("/search", async (c) => {
   // An EIN typed into the box goes straight to the page.
   const digits = q.replace(/\D/g, "");
   if (digits.length === 9 && /^[\d-]+$/.test(q)) {
-    const funder = await funderIndex(c.env, digits);
-    if (funder) return c.redirect(`/funders/${digits}`, 302);
+    if (!isSuppressedFunder(digits)) {
+      const funder = await funderIndex(c.env, digits);
+      if (funder) return c.redirect(`/funders/${digits}`, 302);
+    }
+    if (isSuppressedRecipient(digits)) {
+      return c.html(<NotFound ein={digits} kind="recipient" />, 404, {
+        "cache-control": cacheControl(MINUTE),
+      });
+    }
     const recipient = await recipientIndex(c.env, digits);
     if (recipient) return c.redirect(`/recipients/${digits}`, 302);
   }
   return cached(c, v, async () => {
-    const hits = q ? await search(c.env, q, 50) : [];
+    const hits = (q ? await search(c.env, q, 50) : []).filter(
+      (hit) => !isSuppressedHit(hit.ein, hit.kind),
+    );
     return c.html(<Search q={q} hits={hits} canonical={`${origin(c)}/search`} />, 200, {
       "cache-control": cacheControl(DAY),
     });
@@ -432,6 +457,7 @@ app.get("/api/funders/:file{[0-9-]+\\.json}", async (c) => {
   if (!ein) return c.notFound();
   const v = await requireVintage(c);
   if (v instanceof Response) return v;
+  if (isSuppressedFunder(ein)) return c.json({ error: "not found", ein }, 404);
   const row = await funderIndex(c.env, ein);
   const payload = row ? await funderPayload(c.env, v, row) : null;
   if (!payload) return c.json({ error: "not found", ein }, 404);
@@ -446,6 +472,7 @@ app.get("/api/recipients/:file{[0-9-]+\\.json}", async (c) => {
   if (!ein) return c.notFound();
   const v = await requireVintage(c);
   if (v instanceof Response) return v;
+  if (isSuppressedRecipient(ein)) return c.json({ error: "not found", ein }, 404);
   const row = await recipientIndex(c.env, ein);
   const payload = row ? await recipientPayload(c.env, v, row) : null;
   if (!payload) return c.json({ error: "not found", ein }, 404);

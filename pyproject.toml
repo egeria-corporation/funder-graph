@@ -71,7 +71,7 @@ packages = ["funder_graph"]
 [tool.hatch.build.targets.sdist]
 # The vendored concordance ships with the package: a build must be reproducible with no
 # network, and the concordance commit SHA is stamped into every published row.
-include = ["funder_graph", "data/concordance", "data/upstream-pins.toml", "README.md", "LICENSE", "NOTICE"]
+include = ["funder_graph", "data/concordance", "data/overrides", "data/upstream-pins.toml", "README.md", "LICENSE", "NOTICE"]
 
 [tool.ruff]
 line-length = 100

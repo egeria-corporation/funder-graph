@@ -121,6 +121,13 @@ Two ways to help:
 Never add a rule that raises `match_confidence` without evidence. Overstated confidence is worse
 than an unmatched row, because an unmatched row is honest.
 
+## Recording a privacy removal
+
+A request to take an organization out of the published dataset and the hosted site goes into
+`data/overrides/suppressions.json`, keyed by EIN, with a source. Publish and the site build
+both read that list, so the removal survives the next rebuild. Do not delete rows from a
+published Parquet file by hand: the next publish would put them back.
+
 ---
 
 ## Development

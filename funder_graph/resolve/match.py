@@ -107,6 +107,28 @@ class Candidate:
     subsection: str | None
     ntee_cd: str | None
     sim: float
+    group_exemption: str | None = None
+    affiliation: str | None = None
+    # Jaro-Winkler against the legal name (and alias) only, without SORT_NAME. None = use sim.
+    sim_legal: float | None = None
+
+    @property
+    def sort_name_is_own(self) -> bool:
+        """SORT_NAME that is just the org's own name (a church filed under a denomination's
+        group ruling: 'COLUMBIA GROVE COVENANT CHURCH WENATCHEE WA' / SORT_NAME 'COLUMBIA GROVE
+        COVENANT CHURCH'), judged by the recipient's JW against the legal name."""
+        return self.sim_legal is not None and self.sim_legal >= JW_PROBABLE
+
+    @property
+    def host_label(self) -> bool:
+        """A chapter whose SORT_NAME names something else, usually the host institution."""
+        return self.is_subordinate and not self.sort_name_is_own
+
+    @property
+    def is_subordinate(self) -> bool:
+        """A group-exemption subordinate (chapter); its BMF SORT_NAME is usually the host
+        institution or chapter label (e.g. ACM's UW chapter: SORT_NAME 'UNIVERSITY OF WASHINGTON')."""
+        return self.affiliation == "9" or (self.group_exemption or "0000").strip("0") != ""
 
 
 @dataclass(frozen=True)
@@ -120,6 +142,30 @@ class Resolution:
     ntee_code: str | None = None
     subsection_code: str | None = None
 
+
+@dataclass(frozen=True)
+class MatchOptions:
+    """OG-0004 switches, each separately measurable. ``LEGACY`` reproduces 2026.09.0 logic."""
+
+    refuse_chapter_sortname: bool = True  # exact hit on a chapter's SORT_NAME only is refused
+    gov_keep_reported: bool = True  # (a) government type is checked after the reported EIN
+    downgrade_standalone_sortname: bool = True  # (b) standalone SORT_NAME-only: one tier down
+    chapter_jw_legal_only: bool = True  # (c) chapter JW ignores SORT_NAME
+    # When the recipient name is some chapter's SORT_NAME it is a host-institution label
+    # ("SAN JOSE STATE UNIV"): only an exact legal-name match may resolve it. Without this,
+    # refusing the chapters unmasks a standalone org filed in care of the same host, or a
+    # fuzzy "... FOUNDATION" that the chapters used to make ambiguous.
+    host_label_guard: bool = True
+    # A government recipient without a reported EIN may still resolve on an exact match of its
+    # own BMF *legal* name (public universities that hold IRS rulings: "REGENTS OF THE UNIVERSITY
+    # OF MICHIGAN" 38-6006309). Fuzzy and SORT_NAME matches stay refused.
+    # On by default (OG-0004, approved 2026-10-30): governments are matched only on an exact
+    # BMF legal-name match.
+    gov_exact_legal: bool = True
+
+
+DEFAULT_OPTIONS = MatchOptions()
+LEGACY = MatchOptions(False, False, False, False, False, False)
 
 UNRESOLVED = Resolution(None, "unresolved", None, "U", None)
 
@@ -161,12 +207,59 @@ class _Scored:
     method: str
 
 
-def _score(r: Recipient, c: Candidate) -> _Scored | None:
+def _downgrade(s: _Scored) -> _Scored:
+    """(b) One step down the ladder B -> C -> D, with a confidence cut; D stays D, lower."""
+    if s.tier == "B":
+        tier, conf = "C", _clamp(s.confidence - 0.10, TIER_C_FLOOR, TIER_C_CEIL)
+    elif s.tier == "C":
+        tier, conf = "D", _clamp(s.confidence - 0.15, TIER_D_FLOOR, TIER_D_CEIL)
+    else:
+        tier, conf = "D", _clamp(s.confidence - 0.05, TIER_D_FLOOR, TIER_D_CEIL)
+    return replace(s, tier=tier, confidence=conf, method=s.method + "+sortname_downgraded")
+
+
+def _score(r: Recipient, c: Candidate, opts: MatchOptions = DEFAULT_OPTIONS) -> _Scored | None:
+    s = _score_raw(r, c, opts)
+    if (
+        s is not None
+        and opts.downgrade_standalone_sortname
+        and _sort_only(r, c)
+        and not c.host_label
+        and "exact" in s.method
+    ):
+        s = _downgrade(s)
+    return s
+
+
+def _sort_only(r: Recipient, c: Candidate) -> bool:
+    legal = r.name_normalized == c.name_normalized or (
+        r.alias is not None and r.alias == c.name_normalized
+    )
+    return (
+        not legal
+        and c.sort_name_normalized is not None
+        and (r.name_normalized == c.sort_name_normalized or r.alias == c.sort_name_normalized)
+    )
+
+
+def _score_raw(r: Recipient, c: Candidate, opts: MatchOptions) -> _Scored | None:
     """The tier and confidence one candidate earns against one recipient, or None."""
     if r.state and c.state and r.state != c.state:
         return None
-    names = (c.name_normalized, c.sort_name_normalized)
-    exact = r.name_normalized in names or (r.alias is not None and r.alias in names)
+    sort_only = _sort_only(r, c)
+    legal = not sort_only and (
+        r.name_normalized in (c.name_normalized, c.sort_name_normalized)
+        or (r.alias is not None and r.alias in (c.name_normalized, c.sort_name_normalized))
+    )
+    # OG-0004: an exact hit on SORT_NAME alone is not a name match. For subordinates it is the
+    # host institution (ACM's UW chapter: SORT_NAME "UNIVERSITY OF WASHINGTON"), so it is
+    # refused. For an independent org SORT_NAME is a real DBA (Harvard) and still counts.
+    if sort_only and c.host_label and opts.refuse_chapter_sortname:
+        return None
+    exact = legal or sort_only
+    sim = c.sim
+    if opts.chapter_jw_legal_only and c.is_subordinate and c.sim_legal is not None:
+        sim = c.sim_legal
     zip_agree = bool(r.zip5 and c.zip5 and r.zip5 == c.zip5)
     zip_conflict = bool(r.zip5 and c.zip5 and r.zip5 != c.zip5)
     city_agree = bool(r.city and c.city and _squash(r.city) == _squash(c.city))
@@ -188,12 +281,12 @@ def _score(r: Recipient, c: Candidate) -> _Scored | None:
         # No state on either side: an exact name alone is a guess with a number attached.
         conf = 0.70 + (_ZIP_CONFLICT if zip_conflict else 0.0)
         return _Scored(c, "D", _clamp(conf, TIER_D_FLOOR, TIER_D_CEIL), "name_exact_no_state")
-    if c.sim >= JW_STRONG and zip_agree and in_state:
-        span = (c.sim - JW_STRONG) / (1.0 - JW_STRONG)
+    if sim >= JW_STRONG and zip_agree and in_state:
+        span = (sim - JW_STRONG) / (1.0 - JW_STRONG)
         conf = TIER_C_FLOOR + span * 0.08 + (0.06 if city_agree else 0.0)
         return _Scored(c, "C", _clamp(conf, TIER_C_FLOOR, TIER_C_CEIL), "name_jw_zip5")
-    if c.sim >= JW_PROBABLE and in_state:
-        span = (c.sim - JW_PROBABLE) / (1.0 - JW_PROBABLE)
+    if sim >= JW_PROBABLE and in_state:
+        span = (sim - JW_PROBABLE) / (1.0 - JW_PROBABLE)
         conf = TIER_D_FLOOR + span * 0.24
         conf += _ZIP_CONFLICT if zip_conflict else 0.0
         conf += _CITY_CONFLICT if city_conflict else 0.0
@@ -236,13 +329,17 @@ def resolve_one(
     *,
     reported: Candidate | None = None,
     revoked: bool = False,
+    opts: MatchOptions = DEFAULT_OPTIONS,
 ) -> Resolution:
     """Resolve one recipient tuple.
 
     ``reported`` is the BMF row for the recipient's reported EIN when it exists; ``revoked`` says
     the reported EIN appears on the Automatic Revocation list. Pure: no I/O.
     """
-    if r.recipient_type in ("individual", "government"):
+    # (a) A reported EIN is used as-is even for a government recipient (OG-0004); only an
+    # individual is skipped before it. Government rows without one are left unresolved below.
+    skip_first = ("individual",) if opts.gov_keep_reported else ("individual", "government")
+    if r.recipient_type in skip_first:
         return unresolved(f"recipient_type_{r.recipient_type}")
 
     ein = valid_ein(r.ein_reported)
@@ -254,10 +351,23 @@ def resolve_one(
         method = "reported_ein_revoked" if revoked else "reported_ein_not_in_bmf"
         return Resolution(ein, "reported_unverified", TIER_A_UNVERIFIED, "A", method)
 
+    if r.recipient_type == "government":
+        if not opts.gov_exact_legal:
+            return unresolved("recipient_type_government")
+        names = {r.name_normalized, r.alias}
+        candidates = [c for c in candidates if c.name_normalized in names]
+        if not candidates:
+            return unresolved("recipient_type_government")
+
     if not r.name_normalized or not candidates:
         return unresolved("no_candidates")
 
-    scored = [s for s in (_score(r, c) for c in candidates) if s is not None]
+    scored = [s for s in (_score(r, c, opts) for c in candidates) if s is not None]
+    if opts.host_label_guard and any(c.host_label and _sort_only(r, c) for c in candidates):
+        legal_names = {r.name_normalized, r.alias}
+        scored = [s for s in scored if s.candidate.name_normalized in legal_names]
+        if not scored:
+            return unresolved("host_institution_label")
     scored = [_chapter_cap(r, s) for s in scored]
     if not scored:
         return unresolved("no_candidate_above_threshold")
@@ -270,8 +380,9 @@ def resolve_one(
             return unresolved(f"ambiguous_{len(scored)}_candidates")
         if top.tier == "D":
             return unresolved("probable_not_unique")
+    method = top.method + ("+government_legal_name" if r.recipient_type == "government" else "")
     return _from_candidate(
-        top.candidate, SOURCE_BY_TIER[top.tier], top.confidence, top.tier, top.method
+        top.candidate, SOURCE_BY_TIER[top.tier], top.confidence, top.tier, method
     )
 
 
@@ -348,12 +459,16 @@ _RECIPIENT_SCHEMA = pa.schema(
 
 _CANDIDATE_COLUMNS = (
     "b.ein, b.name, b.sort_name, b.name_normalized, b.sort_name_normalized, "
-    "b.city, b.state, b.zip5, b.subsection, b.ntee_cd"
+    "b.city, b.state, b.zip5, b.subsection, b.ntee_cd, b.group_exemption, b.affiliation"
 )
 
 _SIM = (
     "GREATEST(jaro_winkler_similarity(r.name_normalized, b.name_normalized), "
     "COALESCE(jaro_winkler_similarity(r.name_normalized, b.sort_name_normalized), 0.0), "
+    "COALESCE(jaro_winkler_similarity(r.alias, b.name_normalized), 0.0))"
+)
+_SIM_LEGAL = (
+    "GREATEST(jaro_winkler_similarity(r.name_normalized, b.name_normalized), "
     "COALESCE(jaro_winkler_similarity(r.alias, b.name_normalized), 0.0))"
 )
 
@@ -369,7 +484,7 @@ _BLOCKS = (
 
 def _block_sql() -> str:
     unions = " UNION ".join(
-        f"SELECT r.idx, {_CANDIDATE_COLUMNS}, {_SIM} AS sim FROM rcpt r JOIN bmf b ON {on}"
+        f"SELECT r.idx, {_CANDIDATE_COLUMNS}, {_SIM} AS sim, {_SIM_LEGAL} AS sim_legal FROM rcpt r JOIN bmf b ON {on}"
         for on in _BLOCKS
     )
     return (
@@ -399,7 +514,14 @@ def recipients_table(recipients: list[Recipient]) -> pa.Table:
 
 
 def _candidate(row: tuple) -> Candidate:
-    return Candidate(*row[1:11], sim=float(row[11]))
+    # row: idx, 10 BMF columns, group_exemption, affiliation, sim, sim_legal
+    return Candidate(
+        *row[1:11],
+        sim=float(row[13]),
+        group_exemption=row[11],
+        affiliation=row[12],
+        sim_legal=float(row[14]),
+    )
 
 
 def block(
@@ -415,7 +537,7 @@ def block(
             by_idx.setdefault(row[0], []).append(_candidate(row))
         reported: dict[int, Candidate] = {}
         rows = conn.execute(
-            f"SELECT r.idx, {_CANDIDATE_COLUMNS}, 1.0 AS sim FROM rcpt r "
+            f"SELECT r.idx, {_CANDIDATE_COLUMNS}, 1.0 AS sim, 1.0 AS sim_legal FROM rcpt r "
             "JOIN bmf b ON b.ein = r.ein_reported WHERE r.ein_reported IS NOT NULL"
         ).fetchall()
         for row in rows:
@@ -431,6 +553,7 @@ def resolve_all(
     *,
     corrections=None,
     revoked: set[str] | None = None,
+    opts: MatchOptions = DEFAULT_OPTIONS,
 ) -> list[Resolution]:
     """Block once, then resolve each tuple; corrections applied last."""
     by_idx, reported = block(conn, recipients)
@@ -444,6 +567,7 @@ def resolve_all(
             by_idx.get(i, []),
             reported=reported.get(i),
             revoked=bool(ein and ein in revoked),
+            opts=opts,
         )
         if corrections:
             resolution = apply_correction(r, resolution, corrections, None)

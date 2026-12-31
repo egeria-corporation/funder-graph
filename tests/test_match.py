@@ -215,7 +215,9 @@ class TestTierC:
                 zip5="02138",
             ),
         )
-        assert r.tier == "B" and r.ein == HARVARD
+        # OG-0004 (b): a standalone org matched on SORT_NAME alone drops one tier, B -> C.
+        assert r.tier == "C" and r.ein == HARVARD
+        assert r.method == "name_zip5_state_exact+sortname_downgraded"
         assert r.bmf_name == "PRESIDENT AND FELLOWS OF HARVARD COLLEGE"
 
     def test_zip_disagreement_lowers_confidence_but_does_not_veto(self, conn) -> None:
@@ -268,10 +270,19 @@ class TestUnresolved:
         r = one(conn, rcpt("ZZYZX SOCIETY OF NOWHERE", state="NV"))
         assert r.tier == "U" and r.method == "no_candidates"
 
-    @pytest.mark.parametrize("kind", ["individual", "government"])
-    def test_individuals_and_governments_are_never_matched(self, conn, kind) -> None:
-        r = one(conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type=kind))
-        assert r.tier == "U" and r.method == f"recipient_type_{kind}"
+    def test_individuals_are_never_matched(self, conn) -> None:
+        r = one(
+            conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type="individual")
+        )
+        assert r.tier == "U" and r.method == "recipient_type_individual"
+
+    def test_governments_are_matched_only_on_an_exact_bmf_legal_name(self, conn) -> None:
+        r = one(
+            conn, rcpt("FEEDING AMERICA", state="IL", zip5="60601", recipient_type="government")
+        )
+        assert r.ein is not None and r.method.endswith("+government_legal_name")
+        r = one(conn, rcpt("FEEDING AMERCA", state="IL", zip5="60601", recipient_type="government"))
+        assert r.tier == "U" and r.method == "recipient_type_government"
 
     def test_out_of_state_exact_name_is_not_a_match(self, conn) -> None:
         r = one(conn, rcpt("FEEDING AMERICA", state="CA"))
