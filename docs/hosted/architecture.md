@@ -292,6 +292,7 @@ Getting both records requested at the same time saves a round trip.
 
 ## What this site is not
 
-No accounts, no login, no saved searches, no session state, no write path. It is a read-only,
-server-rendered view of a public dataset. The moment it needs a session it has become a different
-product, and that product is `grantdesk`.
+No accounts, no login, no saved searches, and no session state. The pages remain a
+server-rendered view of a public dataset. The one write path is `POST /track`, which stores an
+email follow in D1; cached HTML never includes that row. Application management still belongs
+in `grantdesk`.

@@ -11,6 +11,7 @@ import { canonicalEin, displayEin, isCanonical } from "../src/lib/ein";
 import { faviconIco } from "../src/lib/favicon";
 import { compactMoney, money, niceName, yearSpan } from "../src/lib/format";
 import { openGrantsGrantSearch, openGrantsHome } from "../src/lib/opengrants";
+import { resetOpsMapCache } from "../src/lib/opsmap";
 import { clipMetaDescription, clippedOnWordBoundary } from "../src/lib/seo";
 import {
   type Env,
@@ -47,6 +48,7 @@ const ORIGIN = "https://funders.opengrants.io";
 
 beforeEach(() => {
   resetPointerCache();
+  resetOpsMapCache();
 });
 
 afterEach(() => {
@@ -149,7 +151,9 @@ describe("the funder page", () => {
     expect(page).toContain("utm_medium=referral");
     expect(page).toContain(href(openGrantsHome("footer", "sponsor")));
     expect(page).toContain(
-      href(openGrantsGrantSearch("Broderick Charitable Foundation Trust", "funder", "cta-grants")),
+      href(
+        openGrantsGrantSearch("Broderick Charitable Foundation Trust", "open-grants", "cta-grants"),
+      ),
     );
     expect(page).toContain("Search is free and does not require an account");
     expect(page).not.toContain('href="https://opengrants.io"');
@@ -425,8 +429,10 @@ describe("recipient pages, analytics, and favicons", () => {
     expect(page).toContain('href="/recipients/363673599?page=2"');
     expect(page).toContain('"@type":"MonetaryGrant"');
     expect(page).toContain(
-      href(openGrantsGrantSearch("Feeding America", "recipient", "cta-grants")),
+      href(openGrantsGrantSearch("Feeding America", "open-grants", "cta-grants")),
     );
+    expect(page).toContain("Track funders like the ones who fund Feeding America");
+    expect(page).toContain("Add this to your website");
     const description = recipientMetaDescription(recipient);
     expect(description.length).toBeLessThanOrEqual(160);
     expect(clippedOnWordBoundary(description, description)).toBe(true);
@@ -465,6 +471,7 @@ describe("recipient pages, analytics, and favicons", () => {
     const blank = await (await app.request("/about", {}, env())).text();
     expect(blank).not.toContain("googletagmanager");
     expect(blank).not.toContain("cloudflareinsights");
+    expect(blank).toContain("og_paid_attr");
     expect(analyticsSnippet({})).toBe("");
     const tagged = await (
       await app.request(
@@ -480,7 +487,7 @@ describe("recipient pages, analytics, and favicons", () => {
       "<html><head></head><body></body></html>",
       "<script></script>",
     );
-    expect(injected).toContain("<script></script></head>");
+    expect(injected).toContain("<script></script></body>");
   });
 });
 

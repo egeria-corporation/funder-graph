@@ -344,6 +344,10 @@ foundation — "Grants paid by the David and Lucile Packard Foundation, 2019–2
 source filing and vintage stated inline on every page. Architecture in
 [`docs/hosted/architecture.md`](./docs/hosted/architecture.md).
 
+The hosted site can offer a quiet "track this funder" follow, exact-EIN links to open grants
+when `ops-map.json` is published, and an embeddable recipient badge. Those loops stay optional
+and the pages remain a public-data resource.
+
 Optional analytics on the hosted site is controlled by Worker env vars, not by a code change.
 Leave both blank to emit no third-party script (the default). Set either or both in
 [`site/wrangler.jsonc`](./site/wrangler.jsonc), in the Cloudflare dashboard, or as Worker vars:

@@ -10,15 +10,25 @@
  *   -> R2 for the precomputed payload
  *   -> full HTML, JSON-LD included, Cache-Control: 7 days, stale-while-revalidate a day
  *
- * No client-side data fetching, no session, no write path. If it needs a session it has
- * become grantdesk.
+ * No client-side data fetching and no session. The one write path is POST /track, which
+ * stores a follow row; cached HTML never includes that row or any other per-user state.
  */
 
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { analyticsSnippet, injectAnalytics, isHtmlResponse } from "./lib/analytics";
+import {
+  PAID_ATTR_SCRIPT,
+  appendPaidParams,
+  applyPaidParams,
+  collectPaidParams,
+  paidParamsFromFormAndReferrer,
+} from "./lib/attribution";
+import { badgeSvg } from "./lib/badge";
 import { canonicalEin, isCanonical } from "./lib/ein";
 import { FAVICON_SVG, faviconIco } from "./lib/favicon";
+import { OPENGRANTS_SIGNUP_DEFAULT, openGrantsSignup } from "./lib/opengrants";
+import { opsFunder, resetOpsMapCache } from "./lib/opsmap";
 import {
   BROWSE_PAGE,
   type Env,
@@ -39,15 +49,25 @@ import {
 } from "./lib/store";
 import { isSuppressedFunder, isSuppressedHit, isSuppressedRecipient } from "./lib/suppressions";
 import { clampPage, pageCount } from "./lib/tables";
+import {
+  type FollowRole,
+  deleteFollow,
+  handleTrackPost,
+  parseRole,
+  readUnsubscribeToken,
+} from "./lib/track";
 import { Browse, BrowseIndex } from "./views/browse";
 import { DataIndex, type DatasetVersion } from "./views/dataindex";
 import { About, DataPage, Methodology } from "./views/docs";
 import { Funder, FunderYear } from "./views/funder";
 import { Landing } from "./views/landing";
+import { TrackError, TrackThanks, TrackUnsubscribed } from "./views/loops";
 import { NoDataset, NotFound } from "./views/notfound";
 import { Recipient } from "./views/recipient";
 import { Search } from "./views/search";
 import { llmsTxt, robotsTxt } from "./views/text";
+
+export { resetOpsMapCache };
 
 type Bindings = { Bindings: Env };
 const app = new Hono<Bindings>();
@@ -83,8 +103,8 @@ async function datasetVersions(
 
 app.use("*", async (c, next) => {
   await next();
-  const snippet = analyticsSnippet(c.env);
-  if (!snippet || !isHtmlResponse(c.res)) return;
+  if (!isHtmlResponse(c.res)) return;
+  const snippet = `${PAID_ATTR_SCRIPT}${analyticsSnippet(c.env)}`;
   const html = await c.res.text();
   const headers = new Headers(c.res.headers);
   headers.delete("content-length");
@@ -224,8 +244,15 @@ app.get("/funders/:ein", async (c) => {
         "cache-control": cacheControl(MINUTE),
       });
     }
+    const ops = await opsFunder(c.env, ein);
     return c.html(
-      <Funder payload={payload} canonical={`${origin(c)}/funders/${ein}`} origin={origin(c)} />,
+      <Funder
+        payload={payload}
+        canonical={`${origin(c)}/funders/${ein}`}
+        origin={origin(c)}
+        ops={ops}
+        showTrack={!isSuppressedFunder(ein)}
+      />,
       200,
       {
         "cache-control": cacheControl(),
@@ -270,6 +297,7 @@ app.get("/funders/:ein/:year{[0-9]{4}}", async (c) => {
         "cache-control": cacheControl(MINUTE),
       });
     }
+    const ops = await opsFunder(c.env, ein);
     return c.html(
       <FunderYear
         payload={payload}
@@ -278,6 +306,7 @@ app.get("/funders/:ein/:year{[0-9]{4}}", async (c) => {
         page={page}
         canonical={`${origin(c)}/funders/${ein}/${year}${page > 1 ? `?page=${page}` : ""}`}
         origin={origin(c)}
+        ops={ops}
       />,
       200,
       { "cache-control": cacheControl() },
@@ -320,12 +349,15 @@ app.get("/recipients/:ein", async (c) => {
       return c.html(<NotFound kind="page" />, 404, { "cache-control": cacheControl(MINUTE) });
     }
     const page = clampPage(requested, payload.recent_grants.length);
+    const suppressed = isSuppressedRecipient(ein);
     return c.html(
       <Recipient
         payload={payload}
         canonical={`${origin(c)}/recipients/${ein}${page > 1 ? `?page=${page}` : ""}`}
         origin={origin(c)}
         page={page}
+        showTrack={!suppressed}
+        showBadge={!suppressed}
       />,
       200,
       { "cache-control": cacheControl() },
@@ -449,6 +481,93 @@ app.get("/methodology", (c) =>
 app.get("/about", (c) =>
   c.html(<About canonical={`${origin(c)}/about`} />, 200, { "cache-control": cacheControl() }),
 );
+
+// --- conversion loops ----------------------------------------------------------------------
+
+const NO_STORE = { "cache-control": "no-store" };
+
+async function knownFollowEin(env: Env, ein: string, role: FollowRole): Promise<boolean> {
+  if (role === "funder") {
+    return !isSuppressedFunder(ein) && Boolean(await funderIndex(env, ein));
+  }
+  return !isSuppressedRecipient(ein) && Boolean(await recipientIndex(env, ein));
+}
+
+app.post("/track", async (c) => {
+  const form = await c.req.formData();
+  const result = await handleTrackPost(c.env, c.req.raw, form, (ein, role) =>
+    knownFollowEin(c.env, ein, role),
+  );
+  if (!result.ok) {
+    return c.html(<TrackError message={result.error} />, result.status, NO_STORE);
+  }
+  const paid = paidParamsFromFormAndReferrer(form, c.req.header("referer") ?? null);
+  c.header("cache-control", "no-store");
+  return c.redirect(
+    appendPaidParams(`/track/thanks?ein=${result.ein}&role=${result.role}`, paid),
+    303,
+  );
+});
+
+app.get("/track/thanks", async (c) => {
+  const ein = canonicalEin(c.req.query("ein") ?? "") ?? "";
+  const role = parseRole(c.req.query("role") ?? "") ?? "funder";
+  let name: string | null = null;
+  if (ein) {
+    if (role === "recipient") {
+      name = (await recipientIndex(c.env, ein))?.name ?? null;
+    } else {
+      name = (await funderIndex(c.env, ein))?.name ?? null;
+    }
+  }
+  let signup = openGrantsSignup(
+    c.env.OPENGRANTS_SIGNUP_URL || OPENGRANTS_SIGNUP_DEFAULT,
+    ein,
+    "confirm-signup",
+  );
+  const paid = collectPaidParams(new URL(c.req.url).searchParams);
+  if (paid) signup = applyPaidParams(signup, paid, "confirm-signup");
+  return c.html(
+    <TrackThanks
+      canonical={`${origin(c)}/track/thanks`}
+      signupUrl={signup}
+      ein={ein}
+      followRole={role}
+      name={name}
+    />,
+    200,
+    NO_STORE,
+  );
+});
+
+app.get("/track/unsubscribe", async (c) => {
+  const secret = c.env.TRACK_SECRET?.trim() ?? "";
+  if (!secret) {
+    return c.html(<TrackUnsubscribed ok={false} skipped />, 200, NO_STORE);
+  }
+  const token = c.req.query("token") ?? "";
+  const parsed = token ? await readUnsubscribeToken(secret, token) : null;
+  if (!parsed) {
+    return c.html(<TrackUnsubscribed ok={false} />, 400, NO_STORE);
+  }
+  await deleteFollow(c.env, parsed.email, parsed.ein);
+  return c.html(<TrackUnsubscribed ok />, 200, NO_STORE);
+});
+
+app.get("/badge/:file{[0-9-]+\\.svg}", async (c) => {
+  const ein = canonicalEin(c.req.param("file").replace(/\.svg$/, ""));
+  if (!ein) return c.notFound();
+  if (isSuppressedRecipient(ein)) {
+    return c.body("Not found", 404, { "cache-control": cacheControl(MINUTE) });
+  }
+  const row = await recipientIndex(c.env, ein);
+  if (!row) return c.body("Not found", 404, { "cache-control": cacheControl(MINUTE) });
+  return c.body(badgeSvg(row.funder_count), 200, {
+    "content-type": "image/svg+xml; charset=utf-8",
+    "cache-control": cacheControl(),
+    "access-control-allow-origin": "*",
+  });
+});
 
 // --- machine endpoints ---------------------------------------------------------------------
 
